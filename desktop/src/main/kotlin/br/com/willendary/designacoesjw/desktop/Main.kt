@@ -30,7 +30,11 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import br.com.willendary.designacoesjw.data.*
 import br.com.willendary.designacoesjw.data.BuscaHistorico
-import br.com.willendary.designacoesjw.ui.mostrarDesfazivel
+import br.com.willendary.designacoesjw.export.ImportedUnavailabilityMatch
+import br.com.willendary.designacoesjw.export.OtherCongregationImporter
+import br.com.willendary.designacoesjw.generator.ReplacementSuggestion
+import br.com.willendary.designacoesjw.generator.SpecialDateRules
+import br.com.willendary.designacoesjw.ui.*
 import br.com.willendary.designacoesjw.desktop.components.CloudSyncBar
 import br.com.willendary.designacoesjw.desktop.components.contar
 import br.com.willendary.designacoesjw.desktop.export.ImageExportHelper
@@ -438,7 +442,7 @@ class StoreController {
         DesktopFirestoreClient.pushPublicTalks(token, snapshot.publicTalks).getOrThrow()
         DesktopFirestoreClient.pushFieldServiceGroups(token, snapshot.fieldServiceGroups).getOrThrow()
         DesktopFirestoreClient.pushCleaningSchedules(token, snapshot.cleaningSchedules).getOrThrow()
-        DesktopFirestoreClient.pushScheduleSettings(token, snapshot.firstDay, snapshot.secondDay).getOrThrow()
+        DesktopFirestoreClient.pushScheduleSettings(token, snapshot.firstDay, snapshot.secondDay, snapshot.specialDates).getOrThrow()
     }
 
     fun addBrother(name: String, phone: String, role: BrotherRole = BrotherRole.PUBLISHER, gender: Gender = Gender.MALE, groupId: Long? = null): String? {
@@ -531,16 +535,65 @@ class StoreController {
         if (it.id == id) it.copy(active = !it.active) else it
     }))
 
-    fun addUnavailability(brotherId: Long, start: String, end: String, reason: String): String? {
+    fun addUnavailability(
+        brotherId: Long,
+        start: String,
+        end: String,
+        reason: String,
+        kind: UnavailableKind = UnavailableKind.ABSENCE
+    ): String? {
         val s = AssignmentGenerator.parseDate(start)
         val e = AssignmentGenerator.parseDate(end)
         if (s == LocalDate.MIN || e == LocalDate.MIN) return "Data inválida (use dd/MM/yyyy)"
         if (e.isBefore(s)) return "Término não pode ser antes do início."
-        val p = UnavailablePeriod(AssignmentGenerator.nextId(), start, end, reason.trim())
+        val p = UnavailablePeriod(AssignmentGenerator.nextId(), start, end, reason.trim(), kind)
         save(data.copy(brothers = data.brothers.map {
             if (it.id == brotherId) it.copy(unavailabilities = it.unavailabilities + p) else it
         }))
         return null
+    }
+
+    fun importOtherCongregationMatches(matches: List<ImportedUnavailabilityMatch>): Int {
+        val selected = matches.filter { it.selected }
+        if (selected.isEmpty()) return 0
+        var added = 0
+        val byBrother = selected.groupBy { it.brother.id }
+        val updatedBrothers = data.brothers.map { brother ->
+            val items = byBrother[brother.id].orEmpty()
+            if (items.isEmpty()) brother else {
+                val existingKeys = brother.unavailabilities.map { Triple(it.startDate, it.endDate, it.kind) }.toSet()
+                val toAdd = items.mapNotNull { m ->
+                    val key = Triple(m.startDate, m.endDate, UnavailableKind.OTHER_CONGREGATION)
+                    if (key in existingKeys) null else {
+                        added++
+                        OtherCongregationImporter.toUnavailablePeriod(m)
+                    }
+                }
+                if (toAdd.isEmpty()) brother else brother.copy(unavailabilities = brother.unavailabilities + toAdd)
+            }
+        }
+        if (added > 0) save(data.copy(brothers = updatedBrothers))
+        return added
+    }
+
+    fun addSpecialDate(startDate: String, endDate: String, kind: SpecialDateKind, notes: String): String? {
+        val start = AssignmentGenerator.parseDate(startDate)
+        val end = AssignmentGenerator.parseDate(endDate.ifBlank { startDate })
+        if (start == LocalDate.MIN || end == LocalDate.MIN) return "Data inválida. Use o formato dd/MM/yyyy."
+        if (end.isBefore(start)) return "A data final não pode ser anterior à data inicial."
+        val item = SpecialDate(
+            id = AssignmentGenerator.nextId(),
+            startDate = start.format(AssignmentGenerator.DATE_FORMATTER),
+            endDate = end.format(AssignmentGenerator.DATE_FORMATTER),
+            kind = kind,
+            notes = notes.trim()
+        )
+        save(data.copy(specialDates = (data.specialDates + item).sortedBy { AssignmentGenerator.parseDate(it.startDate) }))
+        return null
+    }
+
+    fun removeSpecialDate(id: Long) {
+        save(data.copy(specialDates = data.specialDates.filterNot { it.id == id }))
     }
 
     fun removeUnavailability(brotherId: Long, periodId: Long) {
@@ -705,9 +758,20 @@ class StoreController {
             brothers = data.brothers,
             privileges = data.privileges,
             existingMeetings = data.meetings,
-            recalculate = recalculate
+            recalculate = recalculate,
+            specialDates = data.specialDates
         )
-        save(data.copy(meetings = (data.meetings.filterNot { old -> generated.any { it.id == old.id } } + generated).sortedBy { AssignmentGenerator.parseDate(it.date) }))
+        val prefix = month.format(DateTimeFormatter.ofPattern("MM/yyyy"))
+        save(data.copy(meetings = (data.meetings.filterNot { old ->
+            generated.any { it.id == old.id } ||
+                (old.date.endsWith("/$prefix") && SpecialDateRules.isNoMeetingDate(AssignmentGenerator.parseDate(old.date), data.specialDates))
+        } + generated).sortedBy { AssignmentGenerator.parseDate(it.date) }))
+    }
+
+    fun removeAssignment(meetingId: Long, privilegeId: Long, brotherId: Long) {
+        save(data.copy(meetings = data.meetings.map { m ->
+            if (m.id != meetingId) m else AssignmentGenerator.removeAssignment(m, privilegeId, brotherId)
+        }))
     }
 
     fun deleteMonth(month: YearMonth) {
@@ -754,10 +818,21 @@ class StoreController {
     }
 
     fun candidatesFor(meeting: Meeting, privilegeId: Long, currentBrotherId: Long) =
-        AssignmentGenerator.candidatesFor(meeting, privilegeId, currentBrotherId, data.brothers, data.privileges)
+        AssignmentGenerator.candidatesFor(meeting, privilegeId, currentBrotherId, data.brothers, data.privileges, data.specialDates)
+
+    fun suggestedCandidatesFor(meeting: Meeting, privilegeId: Long, currentBrotherId: Long): List<ReplacementSuggestion> =
+        AssignmentGenerator.suggestedCandidatesFor(
+            meeting = meeting,
+            privilegeId = privilegeId,
+            currentBrotherId = currentBrotherId,
+            brothers = data.brothers,
+            privileges = data.privileges,
+            allMeetings = data.meetings,
+            specialDates = data.specialDates
+        )
 
     fun missingAssignments(meeting: Meeting) =
-        AssignmentGenerator.missingAssignments(meeting, data.privileges)
+        AssignmentGenerator.missingAssignments(meeting, data.privileges, data.specialDates)
 
     fun addOrUpdatePublicTalk(talk: PublicTalk) {
         val existingIndex = data.publicTalks.indexOfFirst { it.id == talk.id }
@@ -1473,42 +1548,51 @@ private fun DesktopSidebar(
 ) {
     var showTools by remember { mutableStateOf(selectedTab !in setOf(0, 1, 6, 11)) }
     Surface(
-        modifier = Modifier.width(260.dp).fillMaxHeight(),
+        modifier = Modifier.width(264.dp).fillMaxHeight(),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+        tonalElevation = 0.dp
     ) {
+        Row(Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 14.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header Teocrático
+            // Header Teocrático elegante
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(12.dp)
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        Icons.Default.CalendarMonth,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(28.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                     Column {
                         Text(
                             "Designações JW",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             "Quadro Teocrático",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1710,6 +1794,8 @@ private fun DesktopSidebar(
                 }
             }
         }
+        VerticalDivider(color = corDeContorno())
+        }
     }
 }
 
@@ -1721,13 +1807,13 @@ private fun DesktopSidebarItem(
     onClick: () -> Unit,
     badge: String? = null
 ) {
-    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-    val contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    val weight = if (selected) FontWeight.Bold else FontWeight.Medium
+    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f) else Color.Transparent
+    val contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val weight = if (selected) FontWeight.SemiBold else FontWeight.Medium
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(11.dp),
         color = bg,
         modifier = Modifier.fillMaxWidth().height(42.dp)
     ) {
@@ -1736,26 +1822,20 @@ private fun DesktopSidebarItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Icon(icon, null, tint = contentColor, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = contentColor, modifier = Modifier.size(19.dp))
             Text(
                 label,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = weight,
-                color = contentColor,
+                color = if (selected) MaterialTheme.colorScheme.onSurface else contentColor,
                 modifier = Modifier.weight(1f)
             )
             if (badge != null) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        badge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
+                JwPillBadge(
+                    text = badge,
+                    containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer
+                )
             }
         }
     }
@@ -1770,6 +1850,7 @@ private fun Home(c: StoreController) {
     var viewMode by remember { mutableStateOf("LIST") } // "LIST" or "CALENDAR"
     var showEquityStats by remember { mutableStateOf(false) }
     var showDaysDialog by remember { mutableStateOf(false) }
+    var showSpecialDatesDialog by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var pendingOnly by remember { mutableStateOf(false) }
     var showRecalculate by remember { mutableStateOf(false) }
@@ -1778,7 +1859,7 @@ private fun Home(c: StoreController) {
     val allMeetings = c.data.meetings
     val prefix = month.format(DateTimeFormatter.ofPattern("MM/yyyy"))
     val meetings = allMeetings.filter { it.date.endsWith("/$prefix") }.sortedBy { AssignmentGenerator.parseDate(it.date) }
-    val reviews = meetings.associate { it.id to MeetingPlanner.reviewSupport(it, c.data.brothers, c.data.privileges) }
+    val reviews = meetings.associate { it.id to MeetingPlanner.reviewSupport(it, c.data.brothers, c.data.privileges, c.data.specialDates) }
     val visibleMeetings = meetings.filter {
         (!pendingOnly || reviews.getValue(it.id).pending) && MeetingPlanner.matchesSupport(it, query, c.data.brothers, c.data.privileges)
     }
@@ -1875,6 +1956,11 @@ private fun Home(c: StoreController) {
                         label = { Text("Dias: ${dayName(c.data.firstDay).take(3)} e ${dayName(c.data.secondDay).take(3)}") },
                         leadingIcon = { Icon(Icons.Default.CalendarMonth, null, modifier = Modifier.size(16.dp)) },
                         trailingIcon = { Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp)) }
+                    )
+                    AssistChip(
+                        onClick = { showSpecialDatesDialog = true },
+                        label = { Text("Datas importantes (${c.data.specialDates.size})") },
+                        leadingIcon = { Icon(Icons.Default.Event, null, modifier = Modifier.size(16.dp)) }
                     )
 
                 }
@@ -2029,27 +2115,35 @@ private fun Home(c: StoreController) {
         )
     }
 
+    if (showSpecialDatesDialog) {
+        JwSpecialDatesDialog(
+            specialDates = c.data.specialDates,
+            canEdit = true,
+            onAdd = { s, e, k, n -> c.addSpecialDate(s, e, k, n) },
+            onRemove = { c.removeSpecialDate(it) },
+            onDismiss = { showSpecialDatesDialog = false }
+        )
+    }
+
     replaceTarget?.let { target ->
         val m = meetings.find { it.id == target.first }
-        val candidates = if (m != null) c.candidatesFor(m, target.second, target.third) else emptyList()
-        AlertDialog(
-            onDismissRequest = { replaceTarget = null },
-            title = { Text("Trocar designação") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (candidates.isEmpty()) Text("Nenhum outro irmão autorizado e disponível para esta reunião.")
-                    candidates.forEach { b ->
-                        TextButton(
-                            onClick = {
-                                c.replaceAssignment(target.first, target.second, target.third, b.id)
-                                replaceTarget = null
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(b.name + " (" + b.role.label + ")") }
-                    }
-                }
+        val suggestions = if (m != null) c.suggestedCandidatesFor(m, target.second, target.third) else emptyList()
+        val currentName = c.data.brothers.firstOrNull { it.id == target.third }?.name
+        JwSmartReplaceDialog(
+            title = if (target.third == 0L) "Designar irmão" else "Trocar designação",
+            currentBrotherName = currentName,
+            suggestions = suggestions,
+            onSelect = { newBrotherId ->
+                c.replaceAssignment(target.first, target.second, target.third, newBrotherId)
+                replaceTarget = null
             },
-            confirmButton = { TextButton({ replaceTarget = null }) { Text("Fechar") } }
+            onRemove = if (target.third != 0L) {
+                {
+                    c.removeAssignment(target.first, target.second, target.third)
+                    replaceTarget = null
+                }
+            } else null,
+            onDismiss = { replaceTarget = null }
         )
     }
 }
@@ -2128,7 +2222,7 @@ private fun MeetingCardItem(
     onReplace: (Triple<Long, Long, Long>) -> Unit
 ) {
     val missing = c.missingAssignments(m)
-    val review = MeetingPlanner.reviewSupport(m, c.data.brothers, c.data.privileges)
+    val review = MeetingPlanner.reviewSupport(m, c.data.brothers, c.data.privileges, c.data.specialDates)
     var showQuickUnavailability by remember { mutableStateOf(false) }
 
     val dateParts = m.date.split("/")

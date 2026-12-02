@@ -11,6 +11,7 @@ import br.com.willendary.designacoesjw.data.Privilege
 import br.com.willendary.designacoesjw.data.PartKind
 import br.com.willendary.designacoesjw.data.ProgramItem
 import br.com.willendary.designacoesjw.data.ReaderGrant
+import br.com.willendary.designacoesjw.data.SpecialDate
 import java.text.Normalizer
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -19,6 +20,16 @@ import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
+
+data class ReplacementSuggestion(
+    val brother: Brother,
+    val monthlyCount: Int,
+    val privilegeCount: Int,
+    val inPreviousMeeting: Boolean,
+    val lastDate: LocalDate?,
+    val recommended: Boolean,
+    val summary: String
+)
 
 object AssignmentGenerator {
     val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu")
@@ -30,7 +41,8 @@ object AssignmentGenerator {
         brothers: List<Brother>,
         privileges: List<Privilege>,
         existingMeetings: List<Meeting>,
-        recalculate: Boolean = false
+        recalculate: Boolean = false,
+        specialDates: List<SpecialDate> = emptyList()
     ): List<Meeting> {
         require(schedule.firstDay in 1..7 && schedule.secondDay in 1..7 && schedule.firstDay != schedule.secondDay) {
             "Escolha dois dias de reunião diferentes."
@@ -38,7 +50,7 @@ object AssignmentGenerator {
         val meetingDays = listOf(schedule.firstDay, schedule.secondDay)
         val dates = (1..yearMonth.lengthOfMonth())
             .map { yearMonth.atDay(it) }
-            .filter { it.dayOfWeek.value in meetingDays }
+            .filter { it.dayOfWeek.value in meetingDays && !SpecialDateRules.isNoMeetingDate(it, specialDates) }
             .sorted()
 
         val generated = mutableListOf<Meeting>()
@@ -63,7 +75,8 @@ object AssignmentGenerator {
                 history = history,
                 previousMeeting = prevMeeting,
                 initialAssignments = if (recalculate) emptyList() else original?.assignments.orEmpty(),
-                reservedBrotherIds = original?.programAssignments.orEmpty().flatMap { it.brotherIds }.toSet()
+                reservedBrotherIds = original?.programAssignments.orEmpty().flatMap { it.brotherIds }.toSet(),
+                specialDates = specialDates
             )
             val updated = original?.copy(assignments = meeting.assignments) ?: meeting.copy(
                 type = if (date.dayOfWeek.value == schedule.firstDay) MeetingType.MIDWEEK.label else MeetingType.WEEKEND.label
@@ -72,8 +85,13 @@ object AssignmentGenerator {
             generated += existing.drop(1)
             history = history + updated
         }
-        // Uma reunião transferida para outra data não pode desaparecer ao completar o mês.
-        return (generated + currentMonth.filter { old -> generated.none { it.id == old.id } })
+        // Uma reunião transferida para outra data não pode desaparecer ao completar o mês,
+        // exceto se pertencer a uma semana de Assembleia/Congresso (sem reuniões locais).
+        val keptExtra = currentMonth.filter { old ->
+            generated.none { it.id == old.id } &&
+                !SpecialDateRules.isNoMeetingDate(parseDate(old.date), specialDates)
+        }
+        return (generated + keptExtra)
             .sortedBy { parseDate(it.date) }
     }
 
@@ -85,15 +103,41 @@ object AssignmentGenerator {
         history: List<Meeting>,
         previousMeeting: Meeting? = null,
         initialAssignments: List<Assignment> = emptyList(),
-        reservedBrotherIds: Set<Long> = emptySet()
+        reservedBrotherIds: Set<Long> = emptySet(),
+        specialDates: List<SpecialDate> = emptyList()
     ): Meeting {
-        val activePrivileges = privileges.filter {
-            isPrivilegeApplicableToMeeting(it, date)
-        }.sortedBy { it.name.lowercase(Locale.ROOT) }
-
         val activeBrothers = brothers.filter {
             it.active && it.id !in blocked && !isBrotherUnavailableOn(it, date)
         }
+
+        // Ordena privilégios por escassez (menos candidatos elegíveis primeiro) para evitar
+        // que privilégios com muitos candidatos consumam os poucos irmãos de privilégios restritos.
+        val activePrivileges = privileges
+            .filter { isPrivilegeApplicableToMeeting(it, date, specialDates) }
+            .sortedWith(
+                compareBy<Privilege> { p ->
+                    activeBrothers.count { b ->
+                        !b.trainee && b.role.ordinal >= p.minRole.ordinal && isBrotherAuthorizedForPrivilege(b, p, privileges)
+                    }
+                }.thenBy { it.name.lowercase(Locale.ROOT) }
+            )
+
+        val currentMonth = if (date != LocalDate.MIN) YearMonth.from(date) else null
+        val monthHistory = if (currentMonth != null) {
+            history.filter {
+                val d = parseDate(it.date)
+                d != LocalDate.MIN && YearMonth.from(d) == currentMonth
+            }
+        } else emptyList()
+
+        val monthlyAssignmentsCount = monthHistory.flatMap { it.assignments }
+            .groupingBy { it.brotherId }
+            .eachCount()
+            .toMutableMap()
+
+        val monthlyPrivilegeCount = monthHistory.flatMap { it.assignments }
+            .groupingBy { it.brotherId to it.privilegeId }
+            .eachCount()
 
         val privilegeHistoryCount = history.flatMap { it.assignments }
             .groupingBy { it.brotherId to it.privilegeId }
@@ -105,8 +149,14 @@ object AssignmentGenerator {
 
         val brothersInPreviousMeeting = previousMeeting?.assignments?.map { it.brotherId }?.toSet() ?: emptySet()
 
-        val result = initialAssignments.toMutableList()
-        val usedInMeeting = (initialAssignments.map { it.brotherId } + reservedBrotherIds).toMutableSet()
+        val result = initialAssignments.filter { a ->
+            val p = privileges.firstOrNull { it.id == a.privilegeId }
+            p != null && isPrivilegeApplicableToMeeting(p, date, specialDates)
+        }.toMutableList()
+        result.forEach { a ->
+            monthlyAssignmentsCount[a.brotherId] = (monthlyAssignmentsCount[a.brotherId] ?: 0) + 1
+        }
+        val usedInMeeting = (result.map { it.brotherId } + reservedBrotherIds).toMutableSet()
 
         activePrivileges.forEach { privilege ->
             val remaining = (privilege.quantity - result.count { it.privilegeId == privilege.id }).coerceAtLeast(0)
@@ -121,15 +171,19 @@ object AssignmentGenerator {
                 .sortedWith(
                     // 0. Qualificados (batizados e não aprendizes) primeiro
                     compareBy<Brother> { if (it.isUnqualified()) 1 else 0 }
-                        // 1. Prioriza quem fez menos esse privilégio no histórico
-                        .thenBy { privilegeHistoryCount[it.id to privilege.id] ?: 0 }
-                        // 2. Tenta evitar designação consecutiva da reunião anterior
+                        // 1. Equilíbrio mensal: quem tem MENOS designações no mês atual sempre tem prioridade
+                        .thenBy { monthlyAssignmentsCount[it.id] ?: 0 }
+                        // 2. Evita escalar na reunião imediatamente seguinte quando empatados no mês
                         .thenBy { if (it.id in brothersInPreviousMeeting) 1 else 0 }
-                        // 3. Prioriza quem tem menos designações no geral
+                        // 3. Evita repetir o mesmo privilégio dentro do mesmo mês
+                        .thenBy { monthlyPrivilegeCount[it.id to privilege.id] ?: 0 }
+                        // 4. Prioriza quem fez menos esse privilégio no histórico geral
+                        .thenBy { privilegeHistoryCount[it.id to privilege.id] ?: 0 }
+                        // 5. Prioriza quem tem menos designações no histórico geral
                         .thenBy { totalAssignmentsCount[it.id] ?: 0 }
-                        // 4. Prioriza quem está há mais tempo sem fazer esse privilégio
+                        // 6. Prioriza quem está há mais tempo sem fazer esse privilégio
                         .thenBy { lastAssignmentDate(it.id, privilege.id, history)?.toEpochDay() ?: 0L }
-                        // 5. Ordem alfabética para consistência
+                        // 7. Ordem alfabética para consistência determinística
                         .thenBy { normalizeName(it.name) }
                 )
 
@@ -145,13 +199,14 @@ object AssignmentGenerator {
             selected.forEach { brother ->
                 result += Assignment(privilege.id, brother.id)
                 usedInMeeting += brother.id
+                monthlyAssignmentsCount[brother.id] = (monthlyAssignmentsCount[brother.id] ?: 0) + 1
             }
         }
 
         val type = if (date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY) {
-            "Reunião de fim de semana"
+            MeetingType.WEEKEND.label
         } else {
-            "Reunião do meio de semana"
+            MeetingType.MIDWEEK.label
         }
 
         return Meeting(
@@ -163,12 +218,98 @@ object AssignmentGenerator {
         )
     }
 
+    /** Remove um irmão de um privilégio específico na reunião, deixando a vaga em branco. */
+    fun removeAssignment(meeting: Meeting, privilegeId: Long, brotherId: Long): Meeting {
+        var removed = false
+        val updated = meeting.assignments.filter { assignment ->
+            if (!removed && assignment.privilegeId == privilegeId && assignment.brotherId == brotherId) {
+                removed = true
+                false
+            } else {
+                true
+            }
+        }
+        return meeting.copy(assignments = updated)
+    }
+
+    /**
+     * Lista candidatos elegíveis ordenados por recomendação de equilíbrio (menor carga no mês,
+     * não escalado na reunião anterior, menor repetição do privilégio e maior tempo sem fazer).
+     */
+    fun suggestedCandidatesFor(
+        meeting: Meeting,
+        privilegeId: Long,
+        currentBrotherId: Long,
+        brothers: List<Brother>,
+        privileges: List<Privilege>,
+        allMeetings: List<Meeting>,
+        specialDates: List<SpecialDate> = emptyList()
+    ): List<ReplacementSuggestion> {
+        val eligible = candidatesFor(meeting, privilegeId, currentBrotherId, brothers, privileges, specialDates)
+            .filter { currentBrotherId == 0L || it.id != currentBrotherId }
+        if (eligible.isEmpty()) return emptyList()
+
+        val meetingDate = parseDate(meeting.date)
+        val currentMonth = if (meetingDate != LocalDate.MIN) YearMonth.from(meetingDate) else null
+        val otherMeetings = allMeetings.filter { it.id != meeting.id }
+        val monthMeetings = if (currentMonth != null) {
+            otherMeetings.filter {
+                val d = parseDate(it.date)
+                d != LocalDate.MIN && YearMonth.from(d) == currentMonth
+            }
+        } else emptyList()
+
+        val prevMeeting = otherMeetings
+            .filter { val d = parseDate(it.date); d != LocalDate.MIN && d < meetingDate }
+            .maxByOrNull { parseDate(it.date) }
+        val prevBrothers = prevMeeting?.assignments?.map { it.brotherId }?.toSet().orEmpty()
+
+        val monthlyCounts = monthMeetings.flatMap { it.assignments }.groupingBy { it.brotherId }.eachCount()
+        val monthlyPrivCounts = monthMeetings.flatMap { it.assignments }.groupingBy { it.brotherId to it.privilegeId }.eachCount()
+        val historyPrivCounts = otherMeetings.flatMap { it.assignments }.groupingBy { it.brotherId to it.privilegeId }.eachCount()
+        val historyTotalCounts = otherMeetings.flatMap { it.assignments }.groupingBy { it.brotherId }.eachCount()
+
+        val sorted = eligible.sortedWith(
+            compareBy<Brother> { if (it.isUnqualified()) 1 else 0 }
+                .thenBy { monthlyCounts[it.id] ?: 0 }
+                .thenBy { if (it.id in prevBrothers) 1 else 0 }
+                .thenBy { monthlyPrivCounts[it.id to privilegeId] ?: 0 }
+                .thenBy { historyPrivCounts[it.id to privilegeId] ?: 0 }
+                .thenBy { historyTotalCounts[it.id] ?: 0 }
+                .thenBy { lastAssignmentDate(it.id, privilegeId, otherMeetings)?.toEpochDay() ?: 0L }
+                .thenBy { normalizeName(it.name) }
+        )
+
+        val minMonthly = sorted.minOf { monthlyCounts[it.id] ?: 0 }
+        return sorted.mapIndexed { index, brother ->
+            val mCount = monthlyCounts[brother.id] ?: 0
+            val pCount = historyPrivCounts[brother.id to privilegeId] ?: 0
+            val inPrev = brother.id in prevBrothers
+            val last = lastAssignmentDate(brother.id, privilegeId, otherMeetings)
+            val isRecommended = index < 3 && mCount <= minMonthly + 1 && !inPrev
+            val parts = mutableListOf<String>()
+            parts += if (mCount == 0) "Sem partes no mês" else "${mCount}x no mês"
+            if (inPrev) parts += "Fez na reunião anterior"
+            if (last != null) parts += "Última: ${last.format(DATE_FORMATTER)}"
+            ReplacementSuggestion(
+                brother = brother,
+                monthlyCount = mCount,
+                privilegeCount = pCount,
+                inPreviousMeeting = inPrev,
+                lastDate = last,
+                recommended = isRecommended,
+                summary = parts.joinToString(" • ")
+            )
+        }
+    }
+
     fun candidatesFor(
         meeting: Meeting,
         privilegeId: Long,
         currentBrotherId: Long,
         brothers: List<Brother>,
-        privileges: List<Privilege>
+        privileges: List<Privilege>,
+        specialDates: List<SpecialDate> = emptyList()
     ): List<Brother> {
         val meetingDate = parseDate(meeting.date)
         if (meetingDate == LocalDate.MIN) return emptyList()
@@ -178,7 +319,7 @@ object AssignmentGenerator {
             .toSet() + meeting.programAssignments.flatMap { it.brotherIds }
 
         val privilege = privileges.firstOrNull { it.id == privilegeId } ?: return emptyList()
-        if (!isPrivilegeApplicableToMeeting(privilege, meetingDate)) return emptyList()
+        if (!isPrivilegeApplicableToMeeting(privilege, meetingDate, specialDates)) return emptyList()
         if (currentBrotherId == 0L && meeting.assignments.count { it.privilegeId == privilegeId } >= privilege.quantity) return emptyList()
         if (currentBrotherId != 0L && meeting.assignments.none { it.privilegeId == privilegeId && it.brotherId == currentBrotherId }) return emptyList()
 
@@ -204,16 +345,28 @@ object AssignmentGenerator {
         }.sortedBy { normalizeName(it.name) }
     }
 
-    fun missingAssignments(meeting: Meeting, privileges: List<Privilege>): List<Privilege> {
+    fun missingAssignments(
+        meeting: Meeting,
+        privileges: List<Privilege>,
+        specialDates: List<SpecialDate> = emptyList()
+    ): List<Privilege> {
         val meetingDate = parseDate(meeting.date)
         return privileges.filter { p ->
-            isPrivilegeApplicableToMeeting(p, meetingDate) &&
+            isPrivilegeApplicableToMeeting(p, meetingDate, specialDates) &&
                 meeting.assignments.count { it.privilegeId == p.id } < p.quantity
         }
     }
 
-    fun isPrivilegeApplicableToMeeting(privilege: Privilege, date: LocalDate): Boolean {
+    fun isPrivilegeApplicableToMeeting(
+        privilege: Privilege,
+        date: LocalDate,
+        specialDates: List<SpecialDate> = emptyList()
+    ): Boolean {
         if (!privilege.active || date == LocalDate.MIN) return false
+        if (SpecialDateRules.isNoMeetingDate(date, specialDates)) return false
+        if (SpecialDateRules.isCoVisitWeek(date, specialDates) && SpecialDateRules.isSentinelReaderPrivilege(privilege)) {
+            return false
+        }
         val meetingDay = date.dayOfWeek.value
 
         // Dia da semana agora é configurado por allowedDays, não pelo nome do privilégio.

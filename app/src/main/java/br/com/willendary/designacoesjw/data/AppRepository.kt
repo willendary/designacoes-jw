@@ -217,6 +217,7 @@ class AppRepository(context: Context) {
         onPublicTalks: ((List<PublicTalk>) -> Unit)? = null,
         onGroups: ((List<FieldServiceGroup>) -> Unit)? = null,
         onCleaning: ((List<CleaningSchedule>) -> Unit)? = null,
+        onSpecialDates: ((List<SpecialDate>) -> Unit)? = null,
         onError: (String) -> Unit = { reportError(it) }
     ) {
         closeCloudSync()
@@ -370,6 +371,21 @@ class AppRepository(context: Context) {
             )
             saveScheduleLocal(schedule)
             onSchedule(schedule)
+            if (data.containsKey("specialDates")) {
+                val parsedDates = (data["specialDates"] as? List<*>)?.mapNotNull { raw ->
+                    val m = raw as? Map<*, *> ?: return@mapNotNull null
+                    val id = (m["id"] as? Number)?.toLong() ?: 0L
+                    val start = m["startDate"]?.toString() ?: return@mapNotNull null
+                    val end = m["endDate"]?.toString() ?: start
+                    val kind = runCatching {
+                        SpecialDateKind.valueOf(m["kind"]?.toString() ?: "ASSEMBLY")
+                    }.getOrDefault(SpecialDateKind.ASSEMBLY)
+                    val notes = m["notes"]?.toString() ?: ""
+                    SpecialDate(id, start, end, kind, notes)
+                } ?: emptyList()
+                saveSpecialDatesLocal(parsedDates)
+                onSpecialDates?.invoke(parsedDates)
+            }
         }
 
         if (onPublicTalks != null) {
@@ -484,7 +500,16 @@ class AppRepository(context: Context) {
             val unavailArray = o.optJSONArray("unavailabilities") ?: org.json.JSONArray()
             val unavails = List(unavailArray.length()) { u ->
                 val uObj = unavailArray.getJSONObject(u)
-                UnavailablePeriod(uObj.optLong("id", 0L), uObj.getString("startDate"), uObj.getString("endDate"), uObj.optString("reason", ""))
+                val kind = runCatching {
+                    UnavailableKind.valueOf(uObj.optString("kind", "ABSENCE"))
+                }.getOrDefault(UnavailableKind.ABSENCE)
+                UnavailablePeriod(
+                    uObj.optLong("id", 0L),
+                    uObj.getString("startDate"),
+                    uObj.getString("endDate"),
+                    uObj.optString("reason", ""),
+                    kind
+                )
             }
             Brother(
                 id = o.getLong("id"),
@@ -682,6 +707,56 @@ class AppRepository(context: Context) {
         }
     }
 
+    fun loadSpecialDates(): List<SpecialDate> {
+        val raw = prefs.getString("special_dates", null) ?: return emptyList()
+        val a = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return List(a.length()) { i ->
+            val o = a.getJSONObject(i)
+            val kind = runCatching { SpecialDateKind.valueOf(o.optString("kind", "ASSEMBLY")) }
+                .getOrDefault(SpecialDateKind.ASSEMBLY)
+            SpecialDate(
+                id = o.optLong("id", 0L),
+                startDate = o.optString("startDate", ""),
+                endDate = o.optString("endDate", o.optString("startDate", "")),
+                kind = kind,
+                notes = o.optString("notes", "")
+            )
+        }.filter { it.startDate.isNotBlank() }
+    }
+
+    fun saveSpecialDates(items: List<SpecialDate>) {
+        saveSpecialDatesLocal(items)
+        val payload = items.map {
+            mapOf(
+                "id" to it.id,
+                "startDate" to it.startDate,
+                "endDate" to it.endDate,
+                "kind" to it.kind.name,
+                "notes" to it.notes
+            )
+        }
+        settingsDocument.set(
+            mapOf("specialDates" to payload),
+            SetOptions.merge()
+        ).addOnFailureListener { e ->
+            reportError("Não consegui gravar as datas importantes no servidor: ${e.message}")
+        }
+    }
+
+    private fun saveSpecialDatesLocal(items: List<SpecialDate>) {
+        val a = org.json.JSONArray()
+        items.forEach { d ->
+            a.put(org.json.JSONObject().apply {
+                put("id", d.id)
+                put("startDate", d.startDate)
+                put("endDate", d.endDate)
+                put("kind", d.kind.name)
+                put("notes", d.notes)
+            })
+        }
+        prefs.edit().putString("special_dates", a.toString()).apply()
+    }
+
     fun loadThemeMode(): ThemeMode {
         val modeStr = prefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM"
         return runCatching { ThemeMode.valueOf(modeStr) }.getOrDefault(ThemeMode.SYSTEM)
@@ -718,6 +793,7 @@ class AppRepository(context: Context) {
                         put("startDate", u.startDate)
                         put("endDate", u.endDate)
                         put("reason", u.reason)
+                        put("kind", u.kind.name)
                     })
                 }
                 put("unavailabilities", ua)
@@ -909,7 +985,13 @@ class AppRepository(context: Context) {
         "isReader" to isReader, "isSentinelReader" to isSentinelReader,
         "entrouEm" to entrouEm,
         "unavailabilities" to unavailabilities.map {
-            mapOf("id" to it.id, "startDate" to it.startDate, "endDate" to it.endDate, "reason" to it.reason)
+            mapOf(
+                "id" to it.id,
+                "startDate" to it.startDate,
+                "endDate" to it.endDate,
+                "reason" to it.reason,
+                "kind" to it.kind.name
+            )
         }
     ).apply {
         groupId?.let { put("groupId", it) }
@@ -985,7 +1067,10 @@ class AppRepository(context: Context) {
             val start = m["startDate"]?.toString() ?: return@mapNotNull null
             val end = m["endDate"]?.toString() ?: return@mapNotNull null
             val reason = m["reason"]?.toString() ?: ""
-            UnavailablePeriod(uid, start, end, reason)
+            val kind = runCatching {
+                UnavailableKind.valueOf(m["kind"]?.toString() ?: "ABSENCE")
+            }.getOrDefault(UnavailableKind.ABSENCE)
+            UnavailablePeriod(uid, start, end, reason, kind)
         } ?: emptyList()
         return Brother(
             id = id,

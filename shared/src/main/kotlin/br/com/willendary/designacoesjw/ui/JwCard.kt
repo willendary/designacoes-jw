@@ -15,10 +15,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -54,23 +56,23 @@ fun JwCard(
         modifier = modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (destaque) {
-                MaterialTheme.colorScheme.primaryContainer
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
             } else {
                 MaterialTheme.colorScheme.surface
             }
         ),
         border = if (destaque) {
-            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+            BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
         } else {
             BorderStroke(1.dp, corDeContorno())
         },
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = if (destaque) 0.dp else 0.5.dp)
     ) {
         Column(
-            Modifier.padding(horizontal = espaco.lg, vertical = espaco.md),
+            Modifier.padding(horizontal = espaco.lg, vertical = espaco.md + 2.dp),
             verticalArrangement = Arrangement.spacedBy(espaco.sm)
         ) {
             if (leading != null) leading()
@@ -143,4 +145,67 @@ fun JwCardRail(cor: androidx.compose.ui.graphics.Color, modifier: Modifier = Mod
         thickness = 3.dp,
         color = cor
     )
+}
+
+/** Selo/etiqueta em formato pílula para status, recomendações e datas especiais. */
+@Composable
+fun JwPillBadge(
+    text: String,
+    containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.primary,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(999.dp),
+        color = containerColor
+    ) {
+        Text(
+            text = text,
+            color = contentColor,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+        )
+    }
+}
+
+/** Cabeçalho limpo e elegante de seção/tela (compartilhado entre Android e Desktop). */
+@Composable
+fun JwPageHeader(
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable RowScope.() -> Unit)? = null
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (trailing != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(JwTheme.spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                content = trailing
+            )
+        }
+    }
 }

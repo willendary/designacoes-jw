@@ -48,13 +48,24 @@ object MeetingPlanner {
         return meeting.copy(theme = theme, program = program, programAssignments = assignments)
     }
 
-    fun reviewSupport(meeting: Meeting, brothers: List<Brother>, privileges: List<Privilege>): MeetingReview =
-        review(meeting.copy(program = emptyList(), programAssignments = emptyList()), brothers, privileges, false)
+    fun reviewSupport(
+        meeting: Meeting,
+        brothers: List<Brother>,
+        privileges: List<Privilege>,
+        specialDates: List<SpecialDate> = emptyList()
+    ): MeetingReview =
+        review(meeting.copy(program = emptyList(), programAssignments = emptyList()), brothers, privileges, false, specialDates)
 
     fun matchesSupport(meeting: Meeting, query: String, brothers: List<Brother>, privileges: List<Privilege>): Boolean =
         matches(meeting.copy(theme = "", program = emptyList(), programAssignments = emptyList()), query, brothers, privileges)
 
-    fun review(meeting: Meeting, brothers: List<Brother>, privileges: List<Privilege>, includeProgram: Boolean = true): MeetingReview {
+    fun review(
+        meeting: Meeting,
+        brothers: List<Brother>,
+        privileges: List<Privilege>,
+        includeProgram: Boolean = true,
+        specialDates: List<SpecialDate> = emptyList()
+    ): MeetingReview {
         val date = AssignmentGenerator.parseDate(meeting.date)
         val issues = mutableListOf<String>()
         if (date == LocalDate.MIN) issues += "Data inválida."
@@ -65,7 +76,7 @@ object MeetingPlanner {
         }
         var total = 0
         var filled = 0
-        privileges.filter { AssignmentGenerator.isPrivilegeApplicableToMeeting(it, date) }.forEach { p ->
+        privileges.filter { AssignmentGenerator.isPrivilegeApplicableToMeeting(it, date, specialDates) }.forEach { p ->
             val assigned = meeting.assignments.filter { it.privilegeId == p.id }.map { it.brotherId }.distinct()
             val valid = assigned.count { id -> available(id) && byId[id]?.let {
                 !it.trainee && it.role.ordinal >= p.minRole.ordinal && AssignmentGenerator.isAuthorized(it, p)

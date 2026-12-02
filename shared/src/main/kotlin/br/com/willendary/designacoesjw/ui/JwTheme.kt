@@ -1,25 +1,24 @@
 package br.com.willendary.designacoesjw.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
- * As cinco paletas que o usuário escolhe.
- *
- * Aqui, e não em cada plataforma: o Android tinha a lista dentro do
- * `MainActivity` e o desktop tinha outra. Duas listas de cor é o caminho mais
- * curto para os dois ficarem parecidos, não iguais.
- *
- * O par é `(primária, secundária)`. O claro e o escuro **não** são o mesmo com
- * brilho diferente: em fundo escuro a cor saturada brilha e cansa, então a
- * variante escura usa o tom claro da rampa.
+ * Paletas modernas e elegantes (Android e Desktop compartilham o mesmo sistema visual).
  */
 enum class JwPalette(
     val nome: String,
@@ -28,28 +27,28 @@ enum class JwPalette(
 ) {
     AZUL(
         "Azul",
-        Color(0xFF1565C0) to Color(0xFF42A5F5),
-        Color(0xFF90CAF9) to Color(0xFF80DEEA)
+        Color(0xFF1D4ED8) to Color(0xFF3B82F6),
+        Color(0xFF93C5FD) to Color(0xFF60A5FA)
     ),
     VERDE(
         "Verde",
-        Color(0xFF2E7D32) to Color(0xFF66BB6A),
-        Color(0xFFA5D6A7) to Color(0xFF80CBC4)
+        Color(0xFF15803D) to Color(0xFF22C55E),
+        Color(0xFF86EFAC) to Color(0xFF4ADE80)
     ),
     ROXO(
         "Roxo",
-        Color(0xFF655080) to Color(0xFF79698D),
-        Color(0xFFD2BDE9) to Color(0xFFBDB0CE)
+        Color(0xFF5B4582) to Color(0xFF7C63A8),
+        Color(0xFFD8C2FF) to Color(0xFFBBA3E8)
     ),
     LARANJA(
         "Laranja",
-        Color(0xFFEF6C00) to Color(0xFFFFA726),
-        Color(0xFFFFCC80) to Color(0xFFFFB74D)
+        Color(0xFFC2410C) to Color(0xFFF97316),
+        Color(0xFFFDBA74) to Color(0xFFFB923C)
     ),
     VINHO(
         "Vinho",
-        Color(0xFF8E244D) to Color(0xFFAD4F73),
-        Color(0xFFF48FB1) to Color(0xFFF06292)
+        Color(0xFF9F1239) to Color(0xFFE11D48),
+        Color(0xFFFDA4AF) to Color(0xFFFB7185)
     );
 
     companion object {
@@ -58,12 +57,72 @@ enum class JwPalette(
     }
 }
 
+private val JwShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp)
+)
+
+private val JwTypography = Typography(
+    headlineSmall = TextStyle(
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.3).sp
+    ),
+    titleLarge = TextStyle(
+        fontWeight = FontWeight.Bold,
+        fontSize = 19.sp,
+        lineHeight = 25.sp,
+        letterSpacing = (-0.2).sp
+    ),
+    titleMedium = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp
+    ),
+    titleSmall = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    bodyLarge = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp
+    ),
+    bodyMedium = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    bodySmall = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.5.sp,
+        lineHeight = 18.sp
+    ),
+    labelLarge = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp
+    ),
+    labelMedium = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
+    labelSmall = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.25.sp
+    )
+)
+
 /**
- * Instala o tema do app.
- *
- * Os dois apps chamam isto, então a escolha de paleta, o modo escuro e os papéis
- * semânticos saem iguais nos dois. Antes cada um tinha a sua lista e nenhuma
- * verificação de que continuavam iguais.
+ * Instala o tema elegante e unificado do app (Android + Desktop).
  */
 @Composable
 fun JwThemeProvider(
@@ -77,19 +136,16 @@ fun JwThemeProvider(
         LocalJwColors provides cores.jw,
         LocalJwSpacing provides JwSpacing()
     ) {
-        MaterialTheme(colorScheme = cores.esquema) {
+        MaterialTheme(
+            colorScheme = cores.esquema,
+            typography = JwTypography,
+            shapes = JwShapes
+        ) {
             content()
         }
     }
 }
 
-/**
- * Esquema do Material3 a partir da paleta.
- *
- * O modo escuro **não** é só a paleta clara invertida: `surface` recebe um
- * azul-carvão em vez de cinza puro. Cinza em fundo escuro fica sujo ao lado de
- * uma cor primária saturada.
- */
 @Composable
 private fun JwPalette.cores(isDark: Boolean): CoresDoTema {
     val (primaria, secundaria) = if (isDark) escuro else claro
@@ -97,22 +153,38 @@ private fun JwPalette.cores(isDark: Boolean): CoresDoTema {
     val esquema: ColorScheme = if (isDark) {
         darkColorScheme(
             primary = primaria,
+            onPrimary = Color(0xFF0B0F17),
             secondary = secundaria,
-            primaryContainer = androidx.compose.ui.graphics.lerp(Color(0xFF12161C), primaria, 0.16f),
+            primaryContainer = androidx.compose.ui.graphics.lerp(Color(0xFF151B26), primaria, 0.20f),
             onPrimaryContainer = primaria,
-            surface = Color(0xFF12161C),
-            background = Color(0xFF0B0E12),
-            surfaceVariant = Color(0xFF232B36)
+            secondaryContainer = Color(0xFF1D2635),
+            onSecondaryContainer = Color(0xFFE2E8F0),
+            surface = Color(0xFF131922),
+            onSurface = Color(0xFFF1F5F9),
+            background = Color(0xFF0C1017),
+            onBackground = Color(0xFFF1F5F9),
+            surfaceVariant = Color(0xFF1E2633),
+            onSurfaceVariant = Color(0xFF94A3B8),
+            outline = Color(0xFF475569),
+            outlineVariant = Color(0xFF283344)
         )
     } else {
         lightColorScheme(
             primary = primaria,
+            onPrimary = Color.White,
             secondary = secundaria,
-            primaryContainer = androidx.compose.ui.graphics.lerp(Color.White, primaria, 0.12f),
+            primaryContainer = androidx.compose.ui.graphics.lerp(Color.White, primaria, 0.11f),
             onPrimaryContainer = primaria,
+            secondaryContainer = Color(0xFFEEF2F7),
+            onSecondaryContainer = Color(0xFF1E293B),
             surface = Color(0xFFFFFFFF),
-            background = Color(0xFFF4F3F6),
-            surfaceVariant = Color(0xFFECE9EF)
+            onSurface = Color(0xFF0F172A),
+            background = Color(0xFFF6F7FB),
+            onBackground = Color(0xFF0F172A),
+            surfaceVariant = Color(0xFFEDF0F7),
+            onSurfaceVariant = Color(0xFF526075),
+            outline = Color(0xFF94A3B8),
+            outlineVariant = Color(0xFFE2E8F0)
         )
     }
 

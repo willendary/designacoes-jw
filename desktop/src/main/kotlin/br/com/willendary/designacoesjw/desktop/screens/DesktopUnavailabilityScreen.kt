@@ -1,6 +1,5 @@
 package br.com.willendary.designacoesjw.desktop.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,79 +12,134 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import br.com.willendary.designacoesjw.data.Brother
+import br.com.willendary.designacoesjw.data.UnavailableKind
 import br.com.willendary.designacoesjw.desktop.StoreController
 import br.com.willendary.designacoesjw.generator.AssignmentGenerator
-import br.com.willendary.designacoesjw.ui.JwCard
-import br.com.willendary.designacoesjw.ui.JwCardRail
-import br.com.willendary.designacoesjw.ui.JwCardTitle
-import br.com.willendary.designacoesjw.ui.JwTheme
+import br.com.willendary.designacoesjw.ui.*
 import java.time.LocalDate
 
 @Composable
 fun DesktopUnavailabilityScreen(c: StoreController) {
-    var showDialog by remember { mutableStateOf(false) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var showSpecialDatesDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var kindFilter by remember { mutableStateOf<UnavailableKind?>(null) }
+    var importFeedback by remember { mutableStateOf<String?>(null) }
     val today = remember { LocalDate.now() }
 
-    val allUnavailabilities = c.data.brothers.flatMap { b ->
-        b.unavailabilities.map { period -> Pair(b, period) }
-    }.sortedByDescending { AssignmentGenerator.parseDate(it.second.startDate) }
-
-    val filtered = allUnavailabilities.filter { (b, _) ->
-        searchQuery.isBlank() || b.name.contains(searchQuery, ignoreCase = true)
+    val allUnavailabilities = remember(c.data.brothers) {
+        c.data.brothers.flatMap { b ->
+            b.unavailabilities.map { period -> Pair(b, period) }
+        }.sortedByDescending { AssignmentGenerator.parseDate(it.second.startDate) }
     }
 
-    // Desktop é janela de trabalho: respiro de celular aqui vira linha vazia.
-    Column(verticalArrangement = Arrangement.spacedBy(JwTheme.spacing.md)) {
-        // Cabeçalho da Tela
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text("Controle de Férias e Ausências", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(
-                    "Irmãos registrados nesta lista não serão escalados automaticamente pelo gerador durante o período informado.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+    val filtered = remember(allUnavailabilities, searchQuery, kindFilter) {
+        val q = AssignmentGenerator.normalizeName(searchQuery)
+        allUnavailabilities.filter { (b, period) ->
+            val matchesName = q.isBlank() ||
+                AssignmentGenerator.normalizeName(b.name).contains(q) ||
+                AssignmentGenerator.normalizeName(period.reason).contains(q)
+            val matchesKind = kindFilter == null || period.kind == kindFilter
+            matchesName && matchesKind
+        }
+    }
 
-            Button(onClick = { showDialog = true }) {
-                Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Registrar Ausência")
+    Column(verticalArrangement = Arrangement.spacedBy(JwTheme.spacing.md)) {
+        JwPageHeader(
+            title = "Ausências e Bloqueios",
+            subtitle = "Férias, viagens, apoio em outra língua e datas especiais (Assembleia, Congresso e Visita)."
+        ) {
+            OutlinedButton(
+                onClick = { showSpecialDatesDialog = true },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.Event, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Datas importantes (${c.data.specialDates.size})")
+            }
+            FilledTonalButton(
+                onClick = { showImportDialog = true },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.Language, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Importar outra língua")
+            }
+            Button(
+                onClick = { showAddDialog = true },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Registrar")
             }
         }
 
-        // Filtro de Busca
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            label = { Text("Buscar por nome do irmão") },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = if (searchQuery.isNotBlank()) {
-                { IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Default.Clear, null) } }
-            } else null,
-            singleLine = true,
+        importFeedback?.let { msg ->
+            JwCard(destaque = true) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(msg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { importFeedback = null }) {
+                        Icon(Icons.Default.Close, "Fechar", Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(JwTheme.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
-        )
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Buscar irmão ou motivo") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = if (searchQuery.isNotBlank()) {
+                    { IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Default.Clear, null) } }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
+            )
+            FilterChip(
+                selected = kindFilter == null,
+                onClick = { kindFilter = null },
+                label = { Text("Todos (${allUnavailabilities.size})") }
+            )
+            FilterChip(
+                selected = kindFilter == UnavailableKind.ABSENCE,
+                onClick = { kindFilter = if (kindFilter == UnavailableKind.ABSENCE) null else UnavailableKind.ABSENCE },
+                label = { Text("Ausências") }
+            )
+            FilterChip(
+                selected = kindFilter == UnavailableKind.OTHER_CONGREGATION,
+                onClick = {
+                    kindFilter = if (kindFilter == UnavailableKind.OTHER_CONGREGATION) null else UnavailableKind.OTHER_CONGREGATION
+                },
+                label = { Text("Outra língua") }
+            )
+        }
 
         if (filtered.isEmpty()) {
             JwCard {
                 Column(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().padding(vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(JwTheme.spacing.sm)
                 ) {
                     Icon(Icons.Default.CheckCircle, null, modifier = Modifier.size(40.dp), tint = JwTheme.colors.sucesso)
-                    JwCardTitle("Nenhum irmão ausente no momento")
+                    JwCardTitle("Nenhum bloqueio registrado")
                     Text(
                         "Todos os irmãos ativos estão disponíveis para receber designações nas reuniões.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -96,14 +150,14 @@ fun DesktopUnavailabilityScreen(c: StoreController) {
                     val endDate = AssignmentGenerator.parseDate(period.endDate)
                     val isCurrentlyAbsent = !today.isBefore(startDate) && !today.isAfter(endDate)
                     val isPast = today.isAfter(endDate)
+                    val isOtherLang = period.kind == UnavailableKind.OTHER_CONGREGATION
 
                     JwCard {
-                        // Situação no trilho, não no fundo: era o cartão inteiro
-                        // tingido de vermelho, que não sobrevive à impressão.
                         JwCardRail(
                             when {
                                 isCurrentlyAbsent -> JwTheme.colors.perigo
                                 isPast -> JwTheme.colors.grade
+                                isOtherLang -> MaterialTheme.colorScheme.primary
                                 else -> JwTheme.colors.sucesso
                             }
                         )
@@ -116,26 +170,26 @@ fun DesktopUnavailabilityScreen(c: StoreController) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(JwTheme.spacing.xs)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(JwTheme.spacing.sm)) {
                                     Text(brother.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isPast) MaterialTheme.colorScheme.surfaceVariant else JwTheme.colors.sucessoContainer
-                                    ) {
-                                        Text(
-                                            text = when {
-                                                isCurrentlyAbsent -> "Ausente agora"
-                                                isPast -> "Passada"
-                                                else -> "Programada"
-                                            },
-                                            color = when {
-                                                isCurrentlyAbsent -> JwTheme.colors.perigo
-                                                isPast -> MaterialTheme.colorScheme.onSurfaceVariant
-                                                else -> JwTheme.colors.sucesso
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = JwTheme.spacing.sm, vertical = 2.dp)
-                                        )
-                                    }
+                                    JwPillBadge(
+                                        text = when {
+                                            isCurrentlyAbsent -> "Hoje"
+                                            isPast -> "Passada"
+                                            isOtherLang -> "Outra língua"
+                                            else -> "Programada"
+                                        },
+                                        containerColor = when {
+                                            isCurrentlyAbsent -> JwTheme.colors.perigo.copy(alpha = 0.14f)
+                                            isPast -> MaterialTheme.colorScheme.surfaceVariant
+                                            isOtherLang -> MaterialTheme.colorScheme.primaryContainer
+                                            else -> JwTheme.colors.sucessoContainer
+                                        },
+                                        contentColor = when {
+                                            isCurrentlyAbsent -> JwTheme.colors.perigo
+                                            isPast -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            isOtherLang -> MaterialTheme.colorScheme.primary
+                                            else -> JwTheme.colors.sucesso
+                                        }
+                                    )
                                 }
 
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(JwTheme.spacing.sm)) {
@@ -153,7 +207,7 @@ fun DesktopUnavailabilityScreen(c: StoreController) {
                             }
 
                             IconButton(onClick = { c.removeUnavailability(brother.id, period.id) }) {
-                                Icon(Icons.Default.Delete, "Remover ausência", modifier = Modifier.size(22.dp), tint = JwTheme.colors.perigo)
+                                Icon(Icons.Default.Delete, "Remover bloqueio", modifier = Modifier.size(20.dp), tint = JwTheme.colors.perigo)
                             }
                         }
                     }
@@ -162,98 +216,40 @@ fun DesktopUnavailabilityScreen(c: StoreController) {
         }
     }
 
-    if (showDialog) {
-        DesktopAddUnavailabilityDialog(
-            brothers = c.data.brothers.filter { it.active },
-            onDismiss = { showDialog = false },
-            onAdd = { bId, start, end, reason ->
-                c.addUnavailability(bId, start, end, reason)
-                showDialog = false
+    if (showAddDialog) {
+        JwAddUnavailabilityDialog(
+            brothers = c.data.brothers,
+            onDismiss = { showAddDialog = false },
+            onAdd = { bId, start, end, reason, kind ->
+                c.addUnavailability(bId, start, end, reason, kind)
+                showAddDialog = false
             }
         )
     }
-}
 
-@Composable
-private fun DesktopAddUnavailabilityDialog(
-    brothers: List<Brother>,
-    onDismiss: () -> Unit,
-    onAdd: (Long, String, String, String) -> Unit
-) {
-    var selectedBrotherId by remember { mutableStateOf(brothers.firstOrNull()?.id) }
-    var startDate by remember { mutableStateOf(LocalDate.now().format(AssignmentGenerator.DATE_FORMATTER)) }
-    var endDate by remember { mutableStateOf(LocalDate.now().plusWeeks(1).format(AssignmentGenerator.DATE_FORMATTER)) }
-    var reason by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Registrar Ausência / Férias") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.width(420.dp)) {
-                Text("Selecione o Irmão", style = MaterialTheme.typography.labelMedium)
-                var expanded by remember { mutableStateOf(false) }
-                val currentBrother = brothers.firstOrNull { it.id == selectedBrotherId }
-
-                Box(Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(currentBrother?.name ?: "Selecione o irmão")
-                    }
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        brothers.forEach { b ->
-                            DropdownMenuItem(text = { Text(b.name) }, onClick = { selectedBrotherId = b.id; expanded = false })
-                        }
-                    }
+    if (showImportDialog) {
+        JwImportOtherCongregationDialog(
+            brothers = c.data.brothers,
+            onDismiss = { showImportDialog = false },
+            onConfirm = { matches ->
+                val count = c.importOtherCongregationMatches(matches)
+                importFeedback = if (count > 0) {
+                    "$count bloqueio(s) de outra congregação importados com sucesso."
+                } else {
+                    "Todos os bloqueios selecionados já estavam cadastrados."
                 }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = startDate,
-                        onValueChange = { startDate = it },
-                        label = { Text("Data Inicial (dd/MM/yyyy)") },
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = endDate,
-                        onValueChange = { endDate = it },
-                        label = { Text("Data Final (dd/MM/yyyy)") },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                OutlinedTextField(
-                    value = reason,
-                    onValueChange = { reason = it },
-                    label = { Text("Motivo da Ausência (ex: Viagem, Férias, Saúde)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                errorMsg?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
+                showImportDialog = false
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val bId = selectedBrotherId ?: return@Button
-                    val sDate = AssignmentGenerator.parseDate(startDate)
-                    val eDate = AssignmentGenerator.parseDate(endDate)
-                    if (sDate == LocalDate.MIN || eDate == LocalDate.MIN) {
-                        errorMsg = "Data inválida. Use o formato dd/MM/yyyy."
-                        return@Button
-                    }
-                    if (eDate.isBefore(sDate)) {
-                        errorMsg = "A data final não pode ser anterior à data inicial."
-                        return@Button
-                    }
-                    onAdd(bId, startDate.trim(), endDate.trim(), reason.trim())
-                },
-                enabled = selectedBrotherId != null
-            ) { Text("Confirmar e Salvar") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
-        }
-    )
+        )
+    }
+
+    if (showSpecialDatesDialog) {
+        JwSpecialDatesDialog(
+            specialDates = c.data.specialDates,
+            canEdit = true,
+            onAdd = { s, e, k, n -> c.addSpecialDate(s, e, k, n) },
+            onRemove = { c.removeSpecialDate(it) },
+            onDismiss = { showSpecialDatesDialog = false }
+        )
+    }
 }

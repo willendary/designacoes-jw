@@ -42,11 +42,34 @@ enum class ThemeMode(val label: String) {
 }
 
 @Serializable
+enum class UnavailableKind(val label: String) {
+    ABSENCE("Ausência / Férias"),
+    OTHER_CONGREGATION("Outra congregação / idioma")
+}
+
+@Serializable
 data class UnavailablePeriod(
     val id: Long = 0L,
     val startDate: String, // dd/MM/yyyy
     val endDate: String,   // dd/MM/yyyy
-    val reason: String = ""
+    val reason: String = "",
+    val kind: UnavailableKind = UnavailableKind.ABSENCE
+)
+
+@Serializable
+enum class SpecialDateKind(val label: String) {
+    ASSEMBLY("Assembleia"),
+    CONVENTION("Congresso"),
+    CO_VISIT("Visita do Viajante")
+}
+
+@Serializable
+data class SpecialDate(
+    val id: Long = 0L,
+    val startDate: String, // dd/MM/yyyy
+    val endDate: String,   // dd/MM/yyyy
+    val kind: SpecialDateKind,
+    val notes: String = ""
 )
 
 @Serializable
@@ -287,5 +310,6 @@ data class Store(
     val publicTalks: List<PublicTalk> = emptyList(),
     val fieldServiceGroups: List<FieldServiceGroup> = emptyList(),
     val cleaningSchedules: List<CleaningSchedule> = emptyList(),
+    val specialDates: List<SpecialDate> = emptyList(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM
 )

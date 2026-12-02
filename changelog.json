@@ -1,4 +1,21 @@
 {
+  "0.13.0": {
+    "android": [
+      "Equilíbrio mensal aprimorado na geração automática de privilégios, evitando grandes disparidades entre irmãos elegíveis.",
+      "Cadastro de Datas Importantes (Assembleia, Congresso e Visita do Viajante): semanas de Assembleia e Congresso não geram reuniões; semana de Visita omite a leitura de A Sentinela.",
+      "Troca de designações com sugestões inteligentes ordenadas por equilíbrio mensal e opção para remover o irmão deixando a vaga em branco.",
+      "Busca por nome do irmão ao registrar ausências e bloqueios.",
+      "Bloqueios para irmãos que apoiam outra congregação/idioma, incluindo importador local de texto/WhatsApp (100% offline, sem API key).",
+      "Visual renovado com Design System mais limpo, elegante e intuitivo."
+    ],
+    "desktop": [
+      "Equilíbrio mensal aprimorado na geração automática de privilégios, evitando grandes disparidades entre irmãos elegíveis.",
+      "Cadastro de Datas Importantes (Assembleia, Congresso e Visita do Viajante) com regras automáticas no gerador e na revisão.",
+      "Troca de designações com sugestões inteligentes e opção para remover o irmão (deixar em branco).",
+      "Busca por nome ao registrar ausências e importador local de listas de outra congregação/idioma (WhatsApp/texto, sem API key).",
+      "Interface renovada com Design System mais moderno, elegante e barra lateral refinada."
+    ]
+  },
   "0.12.5": {
     "android": ["Corrigida a designação automática de A Sentinela: somente irmãos marcados como leitores de A Sentinela podem ser escolhidos, inclusive em cadastros antigos.", "Corrigida a exportação de imagens das reuniões e do mês: renderização anexada à tela ativa, validação de gravação e liberação de memória entre imagens."],
     "desktop": ["A designação automática respeita a habilitação de leitor de A Sentinela, inclusive em registros antigos."]
