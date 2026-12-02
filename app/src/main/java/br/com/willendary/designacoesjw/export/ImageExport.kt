@@ -1,5 +1,16 @@
 package br.com.willendary.designacoesjw.export
 
+import android.app.Activity
+import android.content.ContextWrapper
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
+import androidx.core.view.doOnPreDraw
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -13,7 +24,6 @@ import android.util.Log
 import android.view.View
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.unit.Density
 import androidx.core.content.FileProvider
 import br.com.willendary.designacoesjw.data.Brother
 import br.com.willendary.designacoesjw.data.CleaningSchedule
@@ -36,76 +46,64 @@ object ImageExport {
     private const val TAG = "ImageExport"
     private const val ALBUM = "Designações JW"
     private const val AUTHORITY_SUFFIX = ".fileprovider"
-    private const val CACHE_DIR = "shared_images"
+    private const val CACHE_DIR = "reports/images"
 
     /**
      * Desenha o card e devolve o bitmap.
      *
-     * Técnica: `ComposeView` fora da árvore de views, com `measure`/`layout`
-     * manuais e `View.draw(Canvas)`. É o caminho que funciona em qualquer
-     * combinação de Compose do projeto — ao contrário de `GraphicsLayer`, cuja
-     * API de rasterização mudou entre versões.
-     *
-     * `Context.createConfigurationContext` é necessário: sem um tema
-     * resolvido, o ComposeView não consegue criar a composição.
+     * Anexa temporariamente o ComposeView à Activity: sem uma árvore com
+     * LifecycleOwner e recompositor, a imagem pode ser vazia ou falhar.
+     * Aguarda a primeira composição e só então desenha o bitmap.
      */
-    fun render(
-        context: Context,
-        meeting: Meeting,
-        brothers: List<Brother>,
-        privileges: List<Privilege>,
-        publicTalk: PublicTalk? = null,
-        cleaningSchedule: CleaningSchedule? = null,
-        cleaningGroup: FieldServiceGroup? = null
-    ): Bitmap? {
-        return try {
-            val themed = context.createConfigurationContext(
-                android.content.res.Configuration(context.resources.configuration)
-            )
-            val density: Density = Density(context.resources.displayMetrics.density)
-
-            val view = ComposeView(themed).apply {
-                // O bitmap é tirado uma vez; não faz sentido recompor.
-                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-                setBackgroundColor(AndroidColor.WHITE)
-                setContent {
-                    MeetingCardImage(
-                        meeting = meeting,
-                        brothers = brothers,
-                        privileges = privileges,
-                        publicTalk = publicTalk,
-                        cleaningSchedule = cleaningSchedule,
-                        cleaningGroup = cleaningGroup
-                    )
+    suspend fun render(
+        context: Context, meeting: Meeting, brothers: List<Brother>,
+        privileges: List<Privilege>, publicTalk: PublicTalk? = null,
+        cleaningSchedule: CleaningSchedule? = null, cleaningGroup: FieldServiceGroup? = null
+    ): Bitmap? = withContext(Dispatchers.Main.immediate) {
+        var base: Context = context
+        while (base !is Activity && base is ContextWrapper) base = base.baseContext
+        val activity = base as? Activity ?: return@withContext null
+        val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return@withContext null
+        val width = (900 * activity.resources.displayMetrics.density).toInt()
+        val view = ComposeView(activity).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            translationX = -width.toFloat() - 64f
+            setContent {
+                MaterialTheme(colorScheme = lightColorScheme()) {
+                    MeetingCardImage(meeting, brothers, privileges, publicTalk, cleaningSchedule, cleaningGroup)
                 }
             }
-
-            val widthPx = (900 * density.density).toInt()
-            // Altura inicial generosa; o wrap_content do conteudo resolve o resto.
-            var heightPx = (1200 * density.density).toInt()
-            var bitmap: Bitmap
-
-            var tentativas = 0
-            do {
-                view.measure(
-                    View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.AT_MOST)
-                )
-                val h = view.measuredHeight.coerceAtLeast(1)
-                view.layout(0, 0, widthPx, h)
-                bitmap = Bitmap.createBitmap(widthPx, h, Bitmap.Config.ARGB_8888)
-                // O Compose desenha com alpha; sem pintar de branco o PNG sai
-                // com fundo transparente e o WhatsApp mostra preto.
-                Canvas(bitmap).drawColor(AndroidColor.WHITE)
-                view.draw(Canvas(bitmap))
-                heightPx = h
-                tentativas++
-            } while (view.measuredHeight >= heightPx && tentativas < 3)
-
-            bitmap
+        }
+        val completed = CompletableDeferred<Bitmap?>()
+        try {
+            root.addView(view, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT))
+            view.doOnPreDraw {
+                view.post {
+                    if (!completed.isCompleted) {
+                        val bitmap = runCatching {
+                            view.measure(
+                                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                            )
+                            val height = view.measuredHeight
+                            require(height > 0) { "Imagem sem altura" }
+                            view.layout(0, 0, width, height)
+                            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                                Canvas(it).apply { drawColor(AndroidColor.WHITE); view.draw(this) }
+                            }
+                        }.onFailure { Log.e(TAG, "Falha ao renderizar imagem", it) }.getOrNull()
+                        completed.complete(bitmap)
+                    }
+                }
+            }
+            withTimeoutOrNull(8000L) { completed.await() }
         } catch (e: Exception) {
-            Log.e(TAG, "Falha ao gerar a imagem da reunião", e)
+            Log.e(TAG, "Falha ao gerar imagem", e)
             null
+        } finally {
+            completed.cancel()
+            root.removeView(view)
+            view.disposeComposition()
         }
     }
 
@@ -129,14 +127,21 @@ object ImageExport {
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: return null
-                resolver.openOutputStream(uri)?.use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                try {
+                    val gravou = resolver.openOutputStream(uri)?.use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    } ?: false
+                    check(gravou) { "Não foi possível gravar o PNG." }
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    check(resolver.update(uri, values, null, null) > 0) {
+                        "Não foi possível finalizar a imagem na galeria."
+                    }
+                    uri
+                } catch (e: Exception) {
+                    resolver.delete(uri, null, null)
+                    throw e
                 }
-                // Sem IS_PENDING = 1 a imagem fica invisível para o usuário.
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-                uri
             } else {
                 @Suppress("DEPRECATION")
                 val dir = File(

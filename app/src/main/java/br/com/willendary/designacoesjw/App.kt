@@ -44,7 +44,11 @@ import br.com.willendary.designacoesjw.screens.EditBrotherDialog
 import br.com.willendary.designacoesjw.screens.EditPrivilegeDialog
 import br.com.willendary.designacoesjw.stats.EquityStatisticsHelper
 import br.com.willendary.designacoesjw.generator.MeetingPlanner
+import br.com.willendary.designacoesjw.generator.SpecialDateRules
 import br.com.willendary.designacoesjw.ui.AgendaOverview
+import br.com.willendary.designacoesjw.ui.JwPillBadge
+import br.com.willendary.designacoesjw.ui.JwSmartReplaceDialog
+import br.com.willendary.designacoesjw.ui.JwSpecialDatesDialog
 import br.com.willendary.designacoesjw.ui.MeetingReviewPanel
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
@@ -348,48 +352,53 @@ fun App(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                    listOf(
-                        Triple(Tela.QUADRO_DO_MES, "Escala", Icons.Filled.CalendarMonth),
-                        Triple(Tela.REUNIAO_DA_SEMANA, "Reuniões", Icons.Filled.Event),
-                        Triple(Tela.IRMAOS, "Pessoas", Icons.Filled.People)
-                    ).forEach { (destination, label, icon) ->
-                        NavigationBarItem(selected = tela == destination, onClick = { tela = destination },
-                            icon = { Icon(icon, null) }, label = { Text(label) })
+                Column {
+                    HorizontalDivider(color = corDeContorno())
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                        listOf(
+                            Triple(Tela.QUADRO_DO_MES, "Escala", Icons.Filled.CalendarMonth),
+                            Triple(Tela.REUNIAO_DA_SEMANA, "Reuniões", Icons.Filled.Event),
+                            Triple(Tela.FERIAS, "Ausências", Icons.Filled.EventBusy),
+                            Triple(Tela.IRMAOS, "Pessoas", Icons.Filled.People)
+                        ).forEach { (destination, label, icon) ->
+                            NavigationBarItem(selected = tela == destination, onClick = { tela = destination },
+                                icon = { Icon(icon, null) }, label = { Text(label) })
+                        }
+                        NavigationBarItem(selected = false, onClick = { scope.launch { drawerState.open() } },
+                            icon = { Icon(Icons.Filled.Menu, null) }, label = { Text("Mais") })
                     }
-                    NavigationBarItem(selected = false, onClick = { scope.launch { drawerState.open() } },
-                        icon = { Icon(Icons.Filled.Menu, null) }, label = { Text("Mais") })
                 }
             },
             topBar = {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(currentTitle, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            Text("Designações JW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        title = {
+                            Column {
+                                Text(currentTitle, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                Text("Designações JW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(Icons.Filled.Menu, contentDescription = stringResource(R.string.menu_lateral))
+                            }
+                        },
+                        actions = {
+                            IndicadorSincronizacao(
+                                estado = vm.estadoSincronizacao,
+                                modifier = Modifier.padding(end = 4.dp)
+                            )
+                            IconButton(onClick = { tela = Tela.TELAO }) {
+                                Icon(Icons.Filled.Tv, contentDescription = stringResource(R.string.modo_telao))
+                            }
                         }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(Icons.Filled.Menu, contentDescription = stringResource(R.string.menu_lateral))
-                        }
-                    },
-                    actions = {
-                        // Estado da sincronizacao (#61).
-                        //
-                        // **Silencio quando esta tudo bem.** A issue pede
-                        // "discreto e honesto, nao um banner gritando": quem
-                        // abriu o app e so quer designar nao precisa de nada
-                        // escrito. O rotulo so aparece quando ha algo a dizer.
-                        IndicadorSincronizacao(
-                            estado = vm.estadoSincronizacao,
-                            modifier = Modifier.padding(end = 4.dp)
-                        )
-                        IconButton(onClick = { tela = Tela.TELAO }) {
-                            Icon(Icons.Filled.Tv, contentDescription = stringResource(R.string.modo_telao))
-                        }
-                    }
-                )
+                    )
+                    HorizontalDivider(color = corDeContorno())
+                }
             }
         ) { padding ->
                 Box(Modifier.padding(padding).fillMaxSize()) {
@@ -493,6 +502,7 @@ private fun HomeScreen(vm: AppViewModel) {
     var viewMode by remember { mutableStateOf("LIST") } // "LIST" or "CALENDAR"
     var showEquityDialog by remember { mutableStateOf(false) }
     var showMeetingDaysDialog by remember { mutableStateOf(false) }
+    var showSpecialDatesDialog by remember { mutableStateOf(false) }
     var showExportMenu by remember { mutableStateOf(false) }
     var showSecondaryActions by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -506,7 +516,7 @@ private fun HomeScreen(vm: AppViewModel) {
         }.getOrDefault(false)
     }.sortedBy { it.date }
 
-    val reviews = monthMeetings.associate { it.id to MeetingPlanner.reviewSupport(it, vm.brothers.value, vm.privileges.value) }
+    val reviews = monthMeetings.associate { it.id to MeetingPlanner.reviewSupport(it, vm.brothers.value, vm.privileges.value, vm.specialDates.value) }
     val visibleMeetings = monthMeetings.filter {
         (!pendingOnly || reviews.getValue(it.id).pending) && MeetingPlanner.matchesSupport(it, query, vm.brothers.value, vm.privileges.value)
     }
@@ -600,11 +610,8 @@ private fun HomeScreen(vm: AppViewModel) {
 
         // --- 1. CABEÇALHO DO MÊS & NAVEGAÇÃO COMPACTA ---
         item {
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            JwCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Seletor de Mês
                     Row(
                         Modifier.fillMaxWidth(),
@@ -646,6 +653,11 @@ private fun HomeScreen(vm: AppViewModel) {
                                 label = { Text("Dias: ${dayLabel(vm.schedule.value.firstDay).take(3)} e ${dayLabel(vm.schedule.value.secondDay).take(3)}") },
                                 leadingIcon = { Icon(Icons.Filled.CalendarMonth, null, modifier = Modifier.size(16.dp)) },
                                 trailingIcon = { Icon(Icons.Filled.Edit, null, modifier = Modifier.size(14.dp)) }
+                            )
+                            AssistChip(
+                                onClick = { showSpecialDatesDialog = true },
+                                label = { Text("Datas importantes (${vm.specialDates.value.size})") },
+                                leadingIcon = { Icon(Icons.Filled.Event, null, modifier = Modifier.size(16.dp)) }
                             )
                         } else {
                             AssistChip(
@@ -860,6 +872,16 @@ private fun HomeScreen(vm: AppViewModel) {
         )
     }
 
+    if (showSpecialDatesDialog) {
+        JwSpecialDatesDialog(
+            specialDates = vm.specialDates.value,
+            canEdit = vm.can(AppPermissions.MANAGE_SETTINGS),
+            onAdd = { s, e, k, n -> vm.addSpecialDate(s, e, k, n) },
+            onRemove = { vm.removeSpecialDate(it) },
+            onDismiss = { showSpecialDatesDialog = false }
+        )
+    }
+
     if (showEquityDialog) {
         EquityStatisticsDialog(
             month = month,
@@ -880,7 +902,7 @@ internal fun MeetingCardView(
 ) {
     val context = LocalContext.current
     val missing = vm.missingAssignments(meeting)
-    val review = MeetingPlanner.reviewSupport(meeting, vm.brothers.value, vm.privileges.value)
+    val review = MeetingPlanner.reviewSupport(meeting, vm.brothers.value, vm.privileges.value, vm.specialDates.value)
     var replaceTarget by remember { mutableStateOf<Triple<Long, Long, Long>?>(null) }
     var showQuickUnavailability by remember { mutableStateOf(false) }
     var exportingImage by remember { mutableStateOf(false) }
@@ -970,6 +992,7 @@ internal fun MeetingCardView(
                             val fileName = ImageExport.fileNameFor(meeting)
                             val uri = withContext(Dispatchers.IO) { ImageExport.saveToGallery(context, bitmap, fileName) }
                             val share = ImageExport.shareIntent(context, bitmap, fileName)
+                            bitmap.recycle()
                             if (share != null) context.startActivity(Intent.createChooser(share, "Enviar designações"))
                             else if (uri != null) Toast.makeText(context, "Salvo em Imagens/Designações JW.", Toast.LENGTH_LONG).show()
                             else Toast.makeText(context, "Não consegui salvar a imagem.", Toast.LENGTH_LONG).show()
@@ -1109,13 +1132,22 @@ internal fun MeetingCardView(
     }
 
     replaceTarget?.let { target ->
-        val candidates = vm.candidatesFor(meeting, target.second, target.third)
-        ReplaceDialog(
-            candidates = candidates,
+        val suggestions = vm.suggestedCandidatesFor(meeting, target.second, target.third)
+        val currentName = vm.brothers.value.firstOrNull { it.id == target.third }?.name
+        JwSmartReplaceDialog(
+            title = if (target.third == 0L) "Designar irmão" else "Trocar designação",
+            currentBrotherName = currentName,
+            suggestions = suggestions,
             onSelect = { newBrotherId ->
                 vm.replaceAssignment(meeting.id, target.second, target.third, newBrotherId)
                 replaceTarget = null
             },
+            onRemove = if (target.third != 0L) {
+                {
+                    vm.removeAssignment(meeting.id, target.second, target.third)
+                    replaceTarget = null
+                }
+            } else null,
             onDismiss = { replaceTarget = null }
         )
     }
@@ -2971,10 +3003,15 @@ private fun ImagensDoMesDialog(vm: AppViewModel, mes: YearMonth, onDismiss: () -
                     val bitmap = withContext(Dispatchers.Main) {
                         ImageExport.render(context, reuniao, vm.brothers.value, vm.privileges.value)
                     } ?: throw IllegalStateException("render devolveu null")
-                    val uri = withContext(Dispatchers.IO) {
-                        ImageExport.saveToGallery(context, bitmap, ImageExport.fileNameFor(reuniao))
-                    } ?: throw IllegalStateException("saveToGallery devolveu null")
-                    salvas++
+                    try {
+                        withContext(Dispatchers.IO) {
+                            ImageExport.saveToGallery(context, bitmap, ImageExport.fileNameFor(reuniao))
+                        } ?: throw IllegalStateException("saveToGallery devolveu null")
+                        salvas++
+                    } finally {
+                        // Não segurar todos os bitmaps do mês na memória.
+                        bitmap.recycle()
+                    }
                 } catch (e: Exception) {
                     Log.e(TAG_IMAGENS_MES, "Falha ao gerar a imagem de ${reuniao.date}", e)
                     falhas++

@@ -31,6 +31,7 @@ object DesktopFirestoreClient {
 
         val firstDay = settings?.get("firstDay")?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toIntOrNull() ?: 3
         val secondDay = settings?.get("secondDay")?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toIntOrNull() ?: 6
+        val specialDates = parseSpecialDates(settings)
 
         Store(
             brothers = brothers,
@@ -40,7 +41,8 @@ object DesktopFirestoreClient {
             secondDay = secondDay,
             publicTalks = publicTalks,
             fieldServiceGroups = groups,
-            cleaningSchedules = cleaning
+            cleaningSchedules = cleaning,
+            specialDates = specialDates
         )
     }
 
@@ -87,6 +89,7 @@ object DesktopFirestoreClient {
                                             put("startDate", buildJsonObject { put("stringValue", u.startDate) })
                                             put("endDate", buildJsonObject { put("stringValue", u.endDate) })
                                             put("reason", buildJsonObject { put("stringValue", u.reason) })
+                                            put("kind", buildJsonObject { put("stringValue", u.kind.name) })
                                         })
                                     })
                                 })
@@ -268,12 +271,51 @@ object DesktopFirestoreClient {
         }
     }
 
-    fun pushScheduleSettings(idToken: String, firstDay: Int, secondDay: Int): Result<Unit> = runCatching {
+    fun pushScheduleSettings(
+        idToken: String,
+        firstDay: Int,
+        secondDay: Int,
+        specialDates: List<SpecialDate> = emptyList()
+    ): Result<Unit> = runCatching {
         val fields = buildJsonObject {
             put("firstDay", buildJsonObject { put("integerValue", firstDay.toString()) })
             put("secondDay", buildJsonObject { put("integerValue", secondDay.toString()) })
+            put("specialDates", buildJsonObject {
+                put("arrayValue", buildJsonObject {
+                    put("values", buildJsonArray {
+                        specialDates.forEach { sd ->
+                            add(buildJsonObject {
+                                put("mapValue", buildJsonObject {
+                                    put("fields", buildJsonObject {
+                                        put("id", buildJsonObject { put("integerValue", sd.id.toString()) })
+                                        put("startDate", buildJsonObject { put("stringValue", sd.startDate) })
+                                        put("endDate", buildJsonObject { put("stringValue", sd.endDate) })
+                                        put("kind", buildJsonObject { put("stringValue", sd.kind.name) })
+                                        put("notes", buildJsonObject { put("stringValue", sd.notes) })
+                                    })
+                                })
+                            })
+                        }
+                    })
+                })
+            })
         }
         patchDocument(idToken, "settings", "main", fields)
+    }
+
+    private fun parseSpecialDates(settings: JsonObject?): List<SpecialDate> {
+        val arr = settings?.get("specialDates")?.jsonObject?.get("arrayValue")?.jsonObject?.get("values")?.jsonArray
+            ?: return emptyList()
+        return arr.mapNotNull { el ->
+            val f = el.jsonObject["mapValue"]?.jsonObject?.get("fields")?.jsonObject ?: return@mapNotNull null
+            val id = f["id"]?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+            val start = f["startDate"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: return@mapNotNull null
+            val end = f["endDate"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: start
+            val kindStr = f["kind"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "ASSEMBLY"
+            val kind = runCatching { SpecialDateKind.valueOf(kindStr) }.getOrDefault(SpecialDateKind.ASSEMBLY)
+            val notes = f["notes"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: ""
+            SpecialDate(id, start, end, kind, notes)
+        }
     }
 
     private fun <T> fetchCollection(idToken: String, collectionName: String, parser: (JsonObject) -> T?): List<T> {
@@ -365,7 +407,9 @@ object DesktopFirestoreClient {
             val start = uFields["startDate"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: return@mapNotNull null
             val end = uFields["endDate"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: return@mapNotNull null
             val reason = uFields["reason"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: ""
-            UnavailablePeriod(uid, start, end, reason)
+            val kindStr = uFields["kind"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "ABSENCE"
+            val kind = runCatching { UnavailableKind.valueOf(kindStr) }.getOrDefault(UnavailableKind.ABSENCE)
+            UnavailablePeriod(uid, start, end, reason, kind)
         } ?: emptyList()
 
         return Brother(

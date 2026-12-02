@@ -11,9 +11,13 @@ import androidx.lifecycle.AndroidViewModel
 import br.com.willendary.designacoesjw.data.*
 import br.com.willendary.designacoesjw.generator.MeetingPlanner
 import br.com.willendary.designacoesjw.generator.AssignmentGenerator
+import br.com.willendary.designacoesjw.generator.ReplacementSuggestion
+import br.com.willendary.designacoesjw.generator.SpecialDateRules
 import br.com.willendary.designacoesjw.export.CsvDataHandler
+import br.com.willendary.designacoesjw.export.ImportedUnavailabilityMatch
 import br.com.willendary.designacoesjw.export.ListaDeNomes
 import br.com.willendary.designacoesjw.export.MwbProgramImporter
+import br.com.willendary.designacoesjw.export.OtherCongregationImporter
 import br.com.willendary.designacoesjw.sync.EstadoSincronizacao
 import br.com.willendary.designacoesjw.util.Datas
 import br.com.willendary.designacoesjw.util.WhatsAppHelper
@@ -58,6 +62,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var publicTalks = mutableStateOf(carga("discursos") { repo.loadPublicTalks() }); private set
     var fieldServiceGroups = mutableStateOf(carga("grupos") { repo.loadFieldServiceGroups() }); private set
     var cleaningSchedules = mutableStateOf(carga("limpeza") { repo.loadCleaningSchedules() }); private set
+    var specialDates = mutableStateOf(carga("datas especiais") { repo.loadSpecialDates() }); private set
 
     /**
      * Falhas de carga do armazenamento local, anotadas durante a construção.
@@ -242,7 +247,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             onSchedule = { schedule.value = it },
             onPublicTalks = { publicTalks.value = it },
             onGroups = { fieldServiceGroups.value = it },
-            onCleaning = { cleaningSchedules.value = it }
+            onCleaning = { cleaningSchedules.value = it },
+            onSpecialDates = { specialDates.value = it }
         )
     }
 
@@ -277,6 +283,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         schedule.value = MeetingSchedule(first, second)
         repo.saveSchedule(schedule.value)
+    }
+
+    fun addSpecialDate(startDate: String, endDate: String, kind: SpecialDateKind, notes: String): String? {
+        if (!can(AppPermissions.MANAGE_SETTINGS)) return denied(AppPermissions.MANAGE_SETTINGS, "cadastrar datas importantes")
+        val start = AssignmentGenerator.parseDate(startDate)
+        val end = AssignmentGenerator.parseDate(endDate.ifBlank { startDate })
+        if (start == LocalDate.MIN || end == LocalDate.MIN) return "Data inválida. Use o formato dd/MM/yyyy."
+        if (end.isBefore(start)) return "A data final não pode ser anterior à data inicial."
+        val item = SpecialDate(
+            id = AssignmentGenerator.nextId(),
+            startDate = start.format(AssignmentGenerator.DATE_FORMATTER),
+            endDate = end.format(AssignmentGenerator.DATE_FORMATTER),
+            kind = kind,
+            notes = notes.trim()
+        )
+        specialDates.value = (specialDates.value + item).sortedBy { AssignmentGenerator.parseDate(it.startDate) }
+        repo.saveSpecialDates(specialDates.value)
+        return null
+    }
+
+    fun removeSpecialDate(id: Long) {
+        if (!can(AppPermissions.MANAGE_SETTINGS)) {
+            lastActionError.value = denied(AppPermissions.MANAGE_SETTINGS, "remover datas importantes")
+            return
+        }
+        specialDates.value = specialDates.value.filterNot { it.id == id }
+        repo.saveSpecialDates(specialDates.value)
     }
 
     fun createInvitation(email: String, name: String, permissions: Set<String>, onResult: (Invitation?, String?) -> Unit) {
@@ -427,11 +460,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             brothers = brothers.value,
             privileges = privileges.value,
             existingMeetings = meetings.value,
-            recalculate = recalculate
+            recalculate = recalculate,
+            specialDates = specialDates.value
         )
-        meetings.value = (meetings.value.filterNot { old -> generated.any { it.id == old.id } } + generated).sortedBy { AssignmentGenerator.parseDate(it.date) }
+        val prefix = yearMonth.format(DateTimeFormatter.ofPattern("MM/yyyy"))
+        meetings.value = (meetings.value.filterNot { old ->
+            generated.any { it.id == old.id } ||
+                (old.date.endsWith("/$prefix") && SpecialDateRules.isNoMeetingDate(AssignmentGenerator.parseDate(old.date), specialDates.value))
+        } + generated).sortedBy { AssignmentGenerator.parseDate(it.date) }
         repo.saveMeetings(meetings.value)
         return generated
+    }
+
+    fun removeAssignment(meetingId: Long, privilegeId: Long, brotherId: Long) {
+        if (!can(AppPermissions.GENERATE_ASSIGNMENTS)) {
+            lastActionError.value = denied(AppPermissions.GENERATE_ASSIGNMENTS, "remover designações")
+            return
+        }
+        meetings.value = meetings.value.map { meeting ->
+            if (meeting.id != meetingId) meeting else AssignmentGenerator.removeAssignment(meeting, privilegeId, brotherId)
+        }
+        repo.saveMeetings(meetings.value)
     }
 
     fun replaceAssignment(meetingId: Long, privilegeId: Long, oldBrotherId: Long, newBrotherId: Long) {
@@ -643,10 +692,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun candidatesFor(meeting: Meeting, privilegeId: Long, currentBrotherId: Long): List<Brother> =
-        AssignmentGenerator.candidatesFor(meeting, privilegeId, currentBrotherId, brothers.value, privileges.value)
+        AssignmentGenerator.candidatesFor(meeting, privilegeId, currentBrotherId, brothers.value, privileges.value, specialDates.value)
+
+    fun suggestedCandidatesFor(meeting: Meeting, privilegeId: Long, currentBrotherId: Long): List<ReplacementSuggestion> =
+        AssignmentGenerator.suggestedCandidatesFor(
+            meeting = meeting,
+            privilegeId = privilegeId,
+            currentBrotherId = currentBrotherId,
+            brothers = brothers.value,
+            privileges = privileges.value,
+            allMeetings = meetings.value,
+            specialDates = specialDates.value
+        )
 
     fun missingAssignments(meeting: Meeting): List<Privilege> =
-        AssignmentGenerator.missingAssignments(meeting, privileges.value)
+        AssignmentGenerator.missingAssignments(meeting, privileges.value, specialDates.value)
 
     fun setBrotherRole(id: Long, role: BrotherRole) {
         if (!can(AppPermissions.MANAGE_BROTHERS)) { lastActionError.value = denied(AppPermissions.MANAGE_BROTHERS, "alterar o papel de um irmão"); return }
@@ -730,18 +790,51 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         repo.savePrivileges(privileges.value)
     }
 
-    fun addUnavailability(brotherId: Long, startDate: String, endDate: String, reason: String): String? {
+    fun addUnavailability(
+        brotherId: Long,
+        startDate: String,
+        endDate: String,
+        reason: String,
+        kind: UnavailableKind = UnavailableKind.ABSENCE
+    ): String? {
         if (!can(AppPermissions.GENERATE_ASSIGNMENTS)) return denied(AppPermissions.GENERATE_ASSIGNMENTS, "registrar ausências")
         val start = AssignmentGenerator.parseDate(startDate)
         val end = AssignmentGenerator.parseDate(endDate)
         if (start == LocalDate.MIN || end == LocalDate.MIN) return "Data inválida. Use o formato dd/MM/yyyy."
         if (end.isBefore(start)) return "A data de término não pode ser anterior à data de início."
-        val newPeriod = UnavailablePeriod(AssignmentGenerator.nextId(), startDate, endDate, reason.trim())
+        val newPeriod = UnavailablePeriod(AssignmentGenerator.nextId(), startDate, endDate, reason.trim(), kind)
         brothers.value = brothers.value.map {
             if (it.id == brotherId) it.copy(unavailabilities = it.unavailabilities + newPeriod) else it
         }
         repo.saveBrothers(brothers.value)
         return null
+    }
+
+    fun importOtherCongregationMatches(matches: List<ImportedUnavailabilityMatch>): Int {
+        if (!can(AppPermissions.GENERATE_ASSIGNMENTS)) {
+            lastActionError.value = denied(AppPermissions.GENERATE_ASSIGNMENTS, "importar bloqueios de outra congregação")
+            return 0
+        }
+        val selected = matches.filter { it.selected }
+        if (selected.isEmpty()) return 0
+        var added = 0
+        val byBrother = selected.groupBy { it.brother.id }
+        brothers.value = brothers.value.map { brother ->
+            val items = byBrother[brother.id].orEmpty()
+            if (items.isEmpty()) brother else {
+                val existingKeys = brother.unavailabilities.map { Triple(it.startDate, it.endDate, it.kind) }.toSet()
+                val toAdd = items.mapNotNull { m ->
+                    val key = Triple(m.startDate, m.endDate, UnavailableKind.OTHER_CONGREGATION)
+                    if (key in existingKeys) null else {
+                        added++
+                        OtherCongregationImporter.toUnavailablePeriod(m)
+                    }
+                }
+                if (toAdd.isEmpty()) brother else brother.copy(unavailabilities = brother.unavailabilities + toAdd)
+            }
+        }
+        if (added > 0) repo.saveBrothers(brothers.value)
+        return added
     }
 
     fun removeUnavailability(brotherId: Long, periodId: Long) {
