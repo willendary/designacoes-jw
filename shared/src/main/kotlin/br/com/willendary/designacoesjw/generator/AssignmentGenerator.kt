@@ -117,7 +117,7 @@ object AssignmentGenerator {
             .sortedWith(
                 compareBy<Privilege> { p ->
                     activeBrothers.count { b ->
-                        !b.trainee && b.role.ordinal >= p.minRole.ordinal && isBrotherAuthorizedForPrivilege(b, p, privileges)
+                        (!b.trainee || p.quantity >= 2) && b.role.ordinal >= p.minRole.ordinal && isBrotherAuthorizedForPrivilege(b, p, privileges)
                     }
                 }.thenBy { it.name.lowercase(Locale.ROOT) }
             )
@@ -164,7 +164,7 @@ object AssignmentGenerator {
             val candidates = activeBrothers
                 .filter { brother ->
                     brother.id !in usedInMeeting &&
-                        !brother.trainee && // aprendiz nunca é automático
+                        (!brother.trainee || privilege.quantity >= 2) &&
                         brother.role.ordinal >= privilege.minRole.ordinal &&
                         isBrotherAuthorizedForPrivilege(brother, privilege, privileges)
                 }
@@ -191,8 +191,16 @@ object AssignmentGenerator {
             val selected = mutableListOf<Brother>()
             for (candidate in candidates) {
                 if (selected.size >= remaining) break
-                val existingUnqualified = result.any { a -> a.privilegeId == privilege.id &&
-                    brothers.firstOrNull { it.id == a.brotherId }?.isUnqualified() == true }
+                val existingForPrivilege = result.filter { it.privilegeId == privilege.id }
+                val existingUnqualified = existingForPrivilege.any { a ->
+                    brothers.firstOrNull { it.id == a.brotherId }?.isUnqualified() == true
+                }
+                val hasQualifiedPartner = existingForPrivilege.any { a ->
+                    brothers.firstOrNull { it.id == a.brotherId }?.let { !it.isUnqualified() } == true
+                } || selected.any { !it.isUnqualified() }
+                // Aprendiz não fica sozinho: só entra em privilégio com duas ou mais vagas
+                // e quando já há (ou foi selecionado antes) um irmão qualificado na mesma parte.
+                if (candidate.trainee && (privilege.quantity < 2 || !hasQualifiedPartner)) continue
                 if (candidate.isUnqualified() && (existingUnqualified || selected.any { it.isUnqualified() })) continue
                 selected += candidate
             }
@@ -332,12 +340,15 @@ object AssignmentGenerator {
         val hasUnqualifiedOther = otherBrothersForPrivilege.any { id ->
             brothers.firstOrNull { it.id == id }?.isUnqualified() ?: false
         }
+        val hasQualifiedOther = otherBrothersForPrivilege.any { id ->
+            brothers.firstOrNull { it.id == id }?.let { !it.isUnqualified() } == true
+        }
 
         return brothers.filter { brother ->
             brother.active &&
                 brother.id !in meeting.blockedBrotherIds &&
                 brother.id !in used &&
-                !brother.trainee && // aprendiz nunca é automático
+                (!brother.trainee || (privilege.quantity >= 2 && hasQualifiedOther)) &&
                 !isBrotherUnavailableOn(brother, meetingDate) &&
                 brother.role.ordinal >= privilege.minRole.ordinal &&
                 isBrotherAuthorizedForPrivilege(brother, privilege, privileges) &&

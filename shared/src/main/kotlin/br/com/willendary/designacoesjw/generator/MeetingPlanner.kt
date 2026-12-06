@@ -78,8 +78,13 @@ object MeetingPlanner {
         var filled = 0
         privileges.filter { AssignmentGenerator.isPrivilegeApplicableToMeeting(it, date, specialDates) }.forEach { p ->
             val assigned = meeting.assignments.filter { it.privilegeId == p.id }.map { it.brotherId }.distinct()
-            val valid = assigned.count { id -> available(id) && byId[id]?.let {
-                !it.trainee && it.role.ordinal >= p.minRole.ordinal && AssignmentGenerator.isAuthorized(it, p)
+            val valid = assigned.count { id -> available(id) && byId[id]?.let { brother ->
+                val hasQualifiedPartner = assigned.any { otherId ->
+                    otherId != id && byId[otherId]?.let { other -> !other.trainee && other.baptized } == true
+                }
+                (!brother.trainee || (p.quantity >= 2 && hasQualifiedPartner)) &&
+                    brother.role.ordinal >= p.minRole.ordinal &&
+                    AssignmentGenerator.isAuthorized(brother, p)
             } == true }
             val expected = p.quantity.coerceAtLeast(0)
             total += expected
