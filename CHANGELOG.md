@@ -1,5 +1,9 @@
 # Histórico de versões — Designações JW
 
+## 0.13.3
+
+- Corrige autorização de aprendizes não batizados (`trainee = true` e `baptized = false`): quem está marcado como aprendiz com privilégios definidos agora aparece normalmente ao preencher/trocar vagas e entra na geração automática, mesmo quando o privilégio está restrito a batizados.
+
 ## 0.13.2
 
 - Corrige a escalação e o preenchimento/troca de vagas para que aprendizes com privilégios definidos sejam escalados com equilíbrio mensal e apareçam na aba Escala (mantendo a proteção para não juntar dois aprendizes ou não batizados em partes com 2+ vagas).

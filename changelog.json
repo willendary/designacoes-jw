@@ -1,4 +1,12 @@
 {
+  "0.13.3": {
+    "android": [
+      "Aprendizes não batizados com privilégios definidos agora aparecem normalmente ao preencher ou trocar vagas na aba Escala e entram na geração automática, mesmo quando o privilégio estava restrito a batizados."
+    ],
+    "desktop": [
+      "Aprendizes não batizados com privilégios definidos agora aparecem normalmente ao preencher ou trocar vagas na aba Escala e entram na geração automática."
+    ]
+  },
   "0.13.2": {
     "android": [
       "Aprendizes com privilégios definidos passam a aparecer ao preencher ou trocar vagas na aba Escala e entram no rodízio equilibrado da geração automática (mantendo a proteção para não juntar dois aprendizes ou não batizados em partes de 2+ vagas).",

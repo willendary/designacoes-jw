@@ -356,4 +356,58 @@ class MonthlyBalanceAndSpecialDatesTest {
 
         assertTrue(candidates.any { it.id == apprentice.id })
     }
+
+    @Test
+    fun aprendizNaoBatizadoApareceEEhEscaladoMesmoEmPrivilegioRestritoABatizados() {
+        val privilege = Privilege(
+            id = 1,
+            name = "Indicador",
+            quantity = 2,
+            allowedStatus = setOf(BrotherStatus.BAPTIZED)
+        )
+        val apprenticeUnbaptized = Brother(
+            id = 2,
+            name = "Pedro Aprendiz",
+            privileges = setOf(1),
+            baptized = false,
+            trainee = true
+        )
+        val unbaptizedNotTrainee = Brother(
+            id = 3,
+            name = "Lucas Não Batizado",
+            privileges = setOf(1),
+            baptized = false,
+            trainee = false
+        )
+        val qualified = Brother(
+            id = 1,
+            name = "João",
+            privileges = setOf(1),
+            baptized = true,
+            trainee = false
+        )
+
+        assertTrue(AssignmentGenerator.isAuthorized(apprenticeUnbaptized, privilege))
+        assertFalse(AssignmentGenerator.isAuthorized(unbaptizedNotTrainee, privilege))
+
+        val emptyMeeting = Meeting(id = 20, date = "02/12/2026", type = MeetingType.MIDWEEK.label)
+        val candidates = AssignmentGenerator.candidatesFor(
+            meeting = emptyMeeting,
+            privilegeId = privilege.id,
+            currentBrotherId = 0L,
+            brothers = listOf(qualified, apprenticeUnbaptized, unbaptizedNotTrainee),
+            privileges = listOf(privilege)
+        )
+        assertTrue("Aprendiz não batizado deve aparecer para preencher vaga", candidates.any { it.id == apprenticeUnbaptized.id })
+        assertFalse("Não batizado sem ser aprendiz continua bloqueado em privilégio só de batizados", candidates.any { it.id == unbaptizedNotTrainee.id })
+
+        val generated = AssignmentGenerator.generateMeeting(
+            date = java.time.LocalDate.of(2026, 12, 2),
+            blocked = emptySet(),
+            brothers = listOf(qualified, apprenticeUnbaptized, unbaptizedNotTrainee),
+            privileges = listOf(privilege),
+            history = emptyList()
+        )
+        assertEquals(setOf(qualified.id, apprenticeUnbaptized.id), generated.assignments.map { it.brotherId }.toSet())
+    }
 }

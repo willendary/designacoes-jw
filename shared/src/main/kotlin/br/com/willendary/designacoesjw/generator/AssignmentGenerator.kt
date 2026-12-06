@@ -407,11 +407,12 @@ object AssignmentGenerator {
             return false
         }
 
-        // allowedStatus: não batizado não pode fazer partes que exigem batismo
-        // (Leitor do Livro, Leitor de A Sentinela). Vem da configuração do
-        // privilégio, não de código. Conjunto vazio = qualquer um (compatibilidade).
+        // allowedStatus: não batizado (que não está marcado como aprendiz) não pode
+        // fazer partes restritas a batizados (ex.: Leitor do Livro, Leitor de A Sentinela).
+        // Quem está marcado como aprendiz pode exercer os privilégios definidos para ele
+        // mesmo ainda não sendo batizado. Conjunto vazio = qualquer um (compatibilidade).
         val status = if (brother.baptized) BrotherStatus.BAPTIZED else BrotherStatus.UNBAPTIZED
-        if (privilege.allowedStatus.isNotEmpty() && status !in privilege.allowedStatus) return false
+        if (!brother.trainee && privilege.allowedStatus.isNotEmpty() && status !in privilege.allowedStatus) return false
 
         // Para leitores, a opção do cadastro prevalece sobre os IDs
         // antigos de privilégios associados ao irmão.
