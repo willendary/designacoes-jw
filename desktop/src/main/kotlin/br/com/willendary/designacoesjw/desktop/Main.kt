@@ -37,6 +37,7 @@ import br.com.willendary.designacoesjw.generator.SpecialDateRules
 import br.com.willendary.designacoesjw.ui.*
 import br.com.willendary.designacoesjw.desktop.components.CloudSyncBar
 import br.com.willendary.designacoesjw.desktop.components.contar
+import br.com.willendary.designacoesjw.desktop.export.DesktopPrintHelper
 import br.com.willendary.designacoesjw.desktop.export.ImageExportHelper
 import br.com.willendary.designacoesjw.desktop.firebase.DesktopAuthManager
 import br.com.willendary.designacoesjw.desktop.firebase.DesktopFirestoreClient
@@ -48,9 +49,12 @@ import br.com.willendary.designacoesjw.desktop.screens.DesktopUnavailabilityScre
 import br.com.willendary.designacoesjw.desktop.screens.GroupsAndCleaningScreen
 import br.com.willendary.designacoesjw.desktop.screens.PublicTalksScreen
 import br.com.willendary.designacoesjw.export.CsvDataHandler
+import br.com.willendary.designacoesjw.export.DocxReportGenerator
 import br.com.willendary.designacoesjw.export.HtmlReportGenerator
 import br.com.willendary.designacoesjw.export.IcsExportHelper
 import br.com.willendary.designacoesjw.export.MwbProgramImporter
+import br.com.willendary.designacoesjw.export.PdfReportGenerator
+import br.com.willendary.designacoesjw.export.ReportLayout
 import br.com.willendary.designacoesjw.generator.MeetingPlanner
 import br.com.willendary.designacoesjw.generator.AssignmentGenerator
 import br.com.willendary.designacoesjw.stats.EquityStatisticsHelper
@@ -915,6 +919,53 @@ class StoreController {
         return file
     }
 
+    fun exportPdfReport(month: YearMonth, layout: ReportLayout = ReportLayout.MONTHLY_GRID): File {
+        val prefix = month.format(DateTimeFormatter.ofPattern("MM/yyyy"))
+        val monthMeetings = data.meetings.filter { it.date.endsWith("/$prefix") }
+        val bytes = PdfReportGenerator.generatePdf(
+            layout = layout,
+            month = month,
+            meetings = monthMeetings,
+            brothers = data.brothers,
+            privileges = data.privileges,
+            specialDates = data.specialDates
+        )
+        val dir = File(System.getProperty("user.home"), ".designacoes-jw/relatorios").apply { mkdirs() }
+        val file = File(dir, layout.fileName(month, "pdf"))
+        file.writeBytes(bytes)
+        return file
+    }
+
+    fun exportDocxReport(month: YearMonth, layout: ReportLayout = ReportLayout.MONTHLY_GRID): File {
+        val prefix = month.format(DateTimeFormatter.ofPattern("MM/yyyy"))
+        val monthMeetings = data.meetings.filter { it.date.endsWith("/$prefix") }
+        val bytes = DocxReportGenerator.generateDocx(
+            layout = layout,
+            month = month,
+            meetings = monthMeetings,
+            brothers = data.brothers,
+            privileges = data.privileges,
+            specialDates = data.specialDates
+        )
+        val dir = File(System.getProperty("user.home"), ".designacoes-jw/relatorios").apply { mkdirs() }
+        val file = File(dir, layout.fileName(month, "docx"))
+        file.writeBytes(bytes)
+        return file
+    }
+
+    fun printReport(month: YearMonth, layout: ReportLayout = ReportLayout.MONTHLY_GRID): Boolean {
+        val prefix = month.format(DateTimeFormatter.ofPattern("MM/yyyy"))
+        val monthMeetings = data.meetings.filter { it.date.endsWith("/$prefix") }
+        return DesktopPrintHelper.printReport(
+            layout = layout,
+            month = month,
+            meetings = monthMeetings,
+            brothers = data.brothers,
+            privileges = data.privileges,
+            specialDates = data.specialDates
+        )
+    }
+
     fun exportIcsReport(month: YearMonth): File {
         val prefix = month.format(DateTimeFormatter.ofPattern("MM/yyyy"))
         val monthMeetings = data.meetings.filter { it.date.endsWith("/$prefix") }
@@ -1389,7 +1440,11 @@ private fun RelatorioComAcoesExtras(c: StoreController) {
 
         Spacer(Modifier.height(8.dp))
         Box(Modifier.weight(1f)) {
-            DesktopPrintReportScreen(c)
+            DesktopPrintReportScreen(
+                c = c,
+                month = mes,
+                onMonthChange = { mes = it }
+            )
         }
     }
 
@@ -1399,37 +1454,34 @@ private fun RelatorioComAcoesExtras(c: StoreController) {
             meetings = reunioesDoMes,
             brothers = c.data.brothers,
             privileges = c.data.privileges,
+            onImprimir = {
+                runCatching { c.printReport(mes, ReportLayout.MONTHLY_GRID) }
+                    .onFailure { c.reportError("Erro ao imprimir: ${it.message}") }
+            },
+            onExportarPdf = {
+                runCatching {
+                    val file = c.exportPdfReport(mes, ReportLayout.MONTHLY_GRID)
+                    if (Desktop.isDesktopSupported()) runCatching { Desktop.getDesktop().open(file) }
+                    infoMessage = "PDF do quadro salvo em: ${file.absolutePath}"
+                }.onFailure { c.reportError("Erro ao exportar PDF: ${it.message}") }
+            },
             onFechar = { mostrarQuadro = false }
         )
     }
 }
 
-/**
- * O quadro do mês em janela própria, do tamanho da tela.
- *
- * **Por que uma `Dialog` e não rasterizar para PNG.** O usuário imprime com
- * Ctrl+P direto daqui. Rasterizar Compose para bitmap no desktop nunca foi
- * testado, seria o único ponto frágil da issue, e o `MonthBoard` já vem na
- * proporção de paisagem A4 — o que sai da impressora do salão.
- *
- * O nome da congregação fica vazio: não há campo para ele em `Store`, e inventar
- * um seria mostrar um cabeçalho errado na parede.
- */
 @Composable
 private fun MonthBoardDialog(
     month: YearMonth,
     meetings: List<Meeting>,
     brothers: List<Brother>,
     privileges: List<Privilege>,
+    onImprimir: () -> Unit,
+    onExportarPdf: () -> Unit,
     onFechar: () -> Unit
 ) {
-    // Esc e o "X" chegam pelo mesmo caminho: `onDismissRequest`. Não há
-    // `onKeyEvent` aqui de propósito — o `Dialog` do Compose Desktop já chama
-    // esse callback na tecla Esc, e é como os outros diálogos do projeto fecham.
     Dialog(
         onDismissRequest = onFechar,
-        // Sem isto a janela do diálogo nasce estreita (largura padrão da
-        // plataforma) e o quadro sai espremido, sem a proporção A4.
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Column(
@@ -1440,13 +1492,18 @@ private fun MonthBoardDialog(
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    "Ctrl+P imprime o quadro. Esc fecha.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Button(onClick = onImprimir) {
+                    Icon(Icons.Default.Print, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Imprimir")
+                }
+                OutlinedButton(onClick = onExportarPdf) {
+                    Icon(Icons.Default.PictureAsPdf, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Exportar PDF")
+                }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onFechar) { Text("Fechar") }
             }
@@ -1855,6 +1912,7 @@ private fun Home(c: StoreController) {
     var pendingOnly by remember { mutableStateOf(false) }
     var showRecalculate by remember { mutableStateOf(false) }
     var showSecondaryActions by remember { mutableStateOf(false) }
+    var showExportMenu by remember { mutableStateOf(false) }
 
     val allMeetings = c.data.meetings
     val prefix = month.format(DateTimeFormatter.ofPattern("MM/yyyy"))
@@ -1975,33 +2033,89 @@ private fun Home(c: StoreController) {
                     Spacer(Modifier.width(6.dp))
                     Text(if (meetings.isEmpty()) "Gerar escala" else "Completar escala")
                 }
+                Box {
+                    OutlinedButton(
+                        enabled = meetings.isNotEmpty(),
+                        onClick = { showExportMenu = true }
+                    ) {
+                        Icon(Icons.Default.Print, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Exportar / Imprimir")
+                    }
+                    DropdownMenu(expanded = showExportMenu, onDismissRequest = { showExportMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Exportar PDF (Quadro do mês)") },
+                            leadingIcon = { Icon(Icons.Default.PictureAsPdf, null) },
+                            onClick = {
+                                showExportMenu = false
+                                runCatching {
+                                    val file = c.exportPdfReport(month, ReportLayout.MONTHLY_GRID)
+                                    if (Desktop.isDesktopSupported()) runCatching { Desktop.getDesktop().open(file) }
+                                    infoMessage = "PDF salvo em: ${file.absolutePath}"
+                                }.onFailure { c.reportError("Erro ao gerar PDF: ${it.message}") }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Exportar PDF (Lista por reunião)") },
+                            leadingIcon = { Icon(Icons.Default.PictureAsPdf, null) },
+                            onClick = {
+                                showExportMenu = false
+                                runCatching {
+                                    val file = c.exportPdfReport(month, ReportLayout.MEETING_LIST)
+                                    if (Desktop.isDesktopSupported()) runCatching { Desktop.getDesktop().open(file) }
+                                    infoMessage = "PDF salvo em: ${file.absolutePath}"
+                                }.onFailure { c.reportError("Erro ao gerar PDF: ${it.message}") }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Exportar Word (.docx)") },
+                            leadingIcon = { Icon(Icons.Default.Description, null) },
+                            onClick = {
+                                showExportMenu = false
+                                runCatching {
+                                    val file = c.exportDocxReport(month, ReportLayout.MONTHLY_GRID)
+                                    if (Desktop.isDesktopSupported()) runCatching { Desktop.getDesktop().open(file) }
+                                    infoMessage = "Documento Word (.docx) salvo em: ${file.absolutePath}"
+                                }.onFailure { c.reportError("Erro ao gerar Word: ${it.message}") }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Imprimir escala") },
+                            leadingIcon = { Icon(Icons.Default.Print, null) },
+                            onClick = {
+                                showExportMenu = false
+                                runCatching {
+                                    if (c.printReport(month, ReportLayout.MONTHLY_GRID)) {
+                                        infoMessage = "Escala enviada para impressão."
+                                    }
+                                }.onFailure { c.reportError("Erro ao imprimir: ${it.message}") }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Exportar HTML") },
+                            leadingIcon = { Icon(Icons.Default.Language, null) },
+                            onClick = {
+                                showExportMenu = false
+                                val file = c.exportHtmlReport(month)
+                                if (Desktop.isDesktopSupported()) runCatching { Desktop.getDesktop().open(file) }
+                                infoMessage = "Relatório HTML gerado em: ${file.absolutePath}"
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Exportar Calendário (.ics)") },
+                            leadingIcon = { Icon(Icons.Default.CalendarToday, null) },
+                            onClick = {
+                                showExportMenu = false
+                                val file = c.exportIcsReport(month)
+                                infoMessage = "Calendário iCal exportado para: ${file.absolutePath}"
+                            }
+                        )
+                    }
+                }
                 TextButton(onClick = { showSecondaryActions = !showSecondaryActions }) {
                     Text(if (showSecondaryActions) "Menos opções" else "Mais ações")
                 }
                 if (showSecondaryActions) {
-                OutlinedButton(
-                    enabled = meetings.isNotEmpty(),
-                    onClick = {
-                        val file = c.exportHtmlReport(month)
-                        if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(file)
-                        infoMessage = "Relatório HTML gerado em: ${file.absolutePath}"
-                    }
-                ) {
-                    Icon(Icons.Default.Print, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Imprimir / HTML")
-                }
-                OutlinedButton(
-                    enabled = meetings.isNotEmpty(),
-                    onClick = {
-                        val file = c.exportIcsReport(month)
-                        infoMessage = "Calendário iCal exportado para: ${file.absolutePath}"
-                    }
-                ) {
-                    Icon(Icons.Default.CalendarToday, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Exportar (.ics)")
-                }
                 OutlinedButton(
                     enabled = meetings.isNotEmpty(),
                     onClick = { showEquityStats = true }
@@ -2653,7 +2767,7 @@ private fun DesktopEquityDialog(
                         JwCard {
                             JwCardRail(MaterialTheme.colorScheme.error)
                             Text(
-                                "⚠ ${contar(report.unassignedActiveBrothers.size, "irmão ativo", "irmãos ativos")} sem designação no mês:",
+                                "⚠ ${contar(report.unassignedActiveBrothers.size, "irmão com privilégio", "irmãos com privilégios")} sem designação no mês:",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -2839,6 +2953,11 @@ private fun Brothers(c: StoreController) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(JwTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                                     JwCardTitle(b.name)
                                     Badge { Text(b.role.label) }
+                                    if (b.trainee) {
+                                        Badge(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
+                                            Text("Aprendiz", color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                        }
+                                    }
                                     if (!b.active) {
                                         Badge(containerColor = MaterialTheme.colorScheme.errorContainer) {
                                             Text("Inativo", color = MaterialTheme.colorScheme.onErrorContainer)
@@ -2873,8 +2992,9 @@ private fun Brothers(c: StoreController) {
     }
 
     selectedBrotherForProfile?.let { b ->
+        val current = c.data.brothers.find { it.id == b.id } ?: b
         DesktopBrotherProfileDialog(
-            brother = b,
+            brother = current,
             c = c,
             onDismiss = { selectedBrotherForProfile = null }
         )
@@ -3119,6 +3239,71 @@ private fun DesktopBrotherProfileDialog(
                                 Modifier.padding(top = JwTheme.spacing.xs),
                                 color = corDeContorno()
                             )
+                        }
+                    }
+                }
+
+                item {
+                    JwCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            JwSectionLabel("Situação")
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = !brother.baptized,
+                                    onClick = { c.setBrotherBaptized(brother.id, !brother.baptized) },
+                                    label = { Text("Não batizado") }
+                                )
+                                FilterChip(
+                                    selected = brother.trainee,
+                                    onClick = { c.setBrotherTrainee(brother.id, !brother.trainee) },
+                                    label = { Text("Aprendiz") }
+                                )
+                                FilterChip(
+                                    selected = brother.isReader,
+                                    onClick = { c.setBrotherIsReader(brother.id, !brother.isReader) },
+                                    label = { Text("Leitor") }
+                                )
+                                FilterChip(
+                                    selected = brother.isSentinelReader,
+                                    onClick = { c.setBrotherIsSentinelReader(brother.id, !brother.isSentinelReader) },
+                                    label = { Text("Leitor de A Sentinela") }
+                                )
+                            }
+                            if (brother.trainee) {
+                                Text(
+                                    "Aprendiz com privilégios definidos participa da escala e aparece ao preencher vagas; em partes com duas vagas, evita-se escalar dois aprendizes ou não batizados juntos.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (c.data.privileges.isNotEmpty()) {
+                    item {
+                        JwCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                JwSectionLabel("Privilégios habilitados")
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    c.data.privileges
+                                        .sortedBy { AssignmentGenerator.normalizeName(it.name) }
+                                        .forEach { p ->
+                                            val checked = p.id in brother.privileges
+                                            FilterChip(
+                                                selected = checked,
+                                                onClick = { c.toggleBrotherPrivilege(brother.id, p.id) },
+                                                label = { Text(p.name) }
+                                            )
+                                        }
+                                }
+                            }
                         }
                     }
                 }

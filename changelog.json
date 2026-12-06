@@ -1,4 +1,16 @@
 {
+  "0.13.2": {
+    "android": [
+      "Aprendizes com privilégios definidos passam a aparecer ao preencher ou trocar vagas na aba Escala e entram no rodízio equilibrado da geração automática (mantendo a proteção para não juntar dois aprendizes ou não batizados em partes de 2+ vagas).",
+      "Paridade (Equidade) passa a exibir apenas irmãos com privilégios habilitados, ocultando quem não tem privilégios.",
+      "Exportação de listas em PDF vetorial e documento Word real (.docx), além de impressão nativa direta, disponíveis na aba Escala e na tela Imprimir e exportar (Quadro do mês, Lista por reunião e Lista de irmãos)."
+    ],
+    "desktop": [
+      "Aprendizes com privilégios definidos passam a aparecer ao preencher ou trocar vagas na aba Escala e entram no rodízio equilibrado da geração automática; perfil do irmão agora também permite gerenciar situação e privilégios.",
+      "Paridade (Equidade) passa a exibir apenas irmãos com privilégios habilitados.",
+      "Exportação de listas em PDF vetorial, documento Word real (.docx) e impressão nativa do Windows disponíveis na aba Escala, em Imprimir e exportar e no Quadro do mês."
+    ]
+  },
   "0.13.1": {
     "android": [
       "Aprendizes podem ser escalados em privilégios que permitem publicadores não batizados, desde que não fiquem sozinhos na designação.",

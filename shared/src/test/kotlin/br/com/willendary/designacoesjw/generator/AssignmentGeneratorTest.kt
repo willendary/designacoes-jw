@@ -311,12 +311,12 @@ class AssignmentGeneratorTest {
     }
 
     @Test
-    fun testTraineeIsNeverAutomatic() {
+    fun testTraineeWithPrivilegeIsCandidateAndRotatesFairly() {
         val privilege = Privilege(id = 1, name = "Indicador", quantity = 1)
         val trainee = Brother(id = 10, name = "Aprendiz", trainee = true, privileges = setOf(1))
         val regular = Brother(id = 20, name = "Regular", privileges = setOf(1))
 
-        // generateMeeting nao escolhe aprendiz
+        // Em igualdade de contagem no mês, o qualificado vence o desempate na primeira reunião
         val meeting = AssignmentGenerator.generateMeeting(
             date = LocalDate.of(2026, 10, 7),
             blocked = emptySet(),
@@ -327,10 +327,22 @@ class AssignmentGeneratorTest {
         assertEquals(1, meeting.assignments.size)
         assertEquals(20, meeting.assignments[0].brotherId)
 
-        // candidatesFor nao inclui aprendiz
+        // Na reunião seguinte do mesmo mês, o aprendiz com 0 partes é escalado
+        val secondMeeting = AssignmentGenerator.generateMeeting(
+            date = LocalDate.of(2026, 10, 10),
+            blocked = emptySet(),
+            brothers = listOf(trainee, regular),
+            privileges = listOf(privilege),
+            history = listOf(meeting),
+            previousMeeting = meeting
+        )
+        assertEquals(1, secondMeeting.assignments.size)
+        assertEquals(10, secondMeeting.assignments[0].brotherId)
+
+        // candidatesFor inclui aprendiz que tem o privilégio definido
         val meetingObj = Meeting(id = 1, date = "07/10/2026", type = "Meio de semana")
         val candidates = AssignmentGenerator.candidatesFor(meetingObj, privilege.id, 0L, listOf(trainee, regular), listOf(privilege))
-        assertFalse(candidates.any { it.id == 10L })
+        assertTrue(candidates.any { it.id == 10L })
         assertTrue(candidates.any { it.id == 20L })
     }
 

@@ -53,6 +53,7 @@ import br.com.willendary.designacoesjw.ui.MeetingReviewPanel
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
 import br.com.willendary.designacoesjw.export.MonthBoardPrint
+import br.com.willendary.designacoesjw.export.ReportLayout
 import br.com.willendary.designacoesjw.sync.Changelog
 import br.com.willendary.designacoesjw.ui.JwCard
 import br.com.willendary.designacoesjw.screens.ReplaceDialog
@@ -695,41 +696,38 @@ private fun HomeScreen(vm: AppViewModel) {
                             )
                         }
 
-                        TextButton(onClick = { showSecondaryActions = !showSecondaryActions }) {
-                            Text(if (showSecondaryActions) "Menos opções" else "Mais ações")
-                        }
-                        if (showSecondaryActions) {
-                            if (monthMeetings.isNotEmpty() && vm.can(AppPermissions.GENERATE_ASSIGNMENTS)) {
-                                TextButton(onClick = { showRegenerateConfirm = true }) { Text("Recalcular apoios") }
-                            }
-                        // Botão Equidade
-                        OutlinedButton(
-                            onClick = { showEquityDialog = true },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
-                        ) {
-                            Icon(Icons.Filled.BarChart, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Equidade", style = MaterialTheme.typography.labelMedium)
-                        }
-
-                        // Menu Exportar
+                        // Menu Exportar / Imprimir sempre visível na aba de Escala
                         Box {
                             OutlinedButton(
-                                enabled = monthMeetings.isNotEmpty() && vm.can(AppPermissions.EXPORT_REPORTS),
+                                enabled = monthMeetings.isNotEmpty(),
                                 onClick = { showExportMenu = true },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                             ) {
-                                Icon(Icons.Filled.Share, null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Print, null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Exportar", style = MaterialTheme.typography.labelMedium)
+                                Text("Exportar / Imprimir", style = MaterialTheme.typography.labelMedium)
                             }
                             DropdownMenu(expanded = showExportMenu, onDismissRequest = { showExportMenu = false }) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.compartilhar_pdf)) },
+                                    text = { Text("Exportar PDF (Quadro do mês)") },
                                     leadingIcon = { Icon(Icons.Filled.PictureAsPdf, null) },
                                     onClick = {
                                         showExportMenu = false
-                                        ReportGenerator.sharePdf(context, month, monthMeetings, vm.brothers.value, vm.privileges.value)
+                                        ReportGenerator.sharePdf(
+                                            context, month, monthMeetings, vm.brothers.value, vm.privileges.value,
+                                            ReportLayout.MONTHLY_GRID, vm.specialDates.value
+                                        )
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Exportar PDF (Lista por reunião)") },
+                                    leadingIcon = { Icon(Icons.Filled.PictureAsPdf, null) },
+                                    onClick = {
+                                        showExportMenu = false
+                                        ReportGenerator.sharePdf(
+                                            context, month, monthMeetings, vm.brothers.value, vm.privileges.value,
+                                            ReportLayout.MEETING_LIST, vm.specialDates.value
+                                        )
                                     }
                                 )
                                 DropdownMenuItem(
@@ -737,7 +735,21 @@ private fun HomeScreen(vm: AppViewModel) {
                                     leadingIcon = { Icon(Icons.Filled.Description, null) },
                                     onClick = {
                                         showExportMenu = false
-                                        ReportGenerator.shareDocx(context, month, monthMeetings, vm.brothers.value, vm.privileges.value)
+                                        ReportGenerator.shareDocx(
+                                            context, month, monthMeetings, vm.brothers.value, vm.privileges.value,
+                                            ReportLayout.MONTHLY_GRID, vm.specialDates.value
+                                        )
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Imprimir escala") },
+                                    leadingIcon = { Icon(Icons.Filled.Print, null) },
+                                    onClick = {
+                                        showExportMenu = false
+                                        ReportGenerator.printPdf(
+                                            context, month, monthMeetings, vm.brothers.value, vm.privileges.value,
+                                            ReportLayout.MONTHLY_GRID, vm.specialDates.value
+                                        )
                                     }
                                 )
                                 DropdownMenuItem(
@@ -751,6 +763,22 @@ private fun HomeScreen(vm: AppViewModel) {
                             }
                         }
 
+                        TextButton(onClick = { showSecondaryActions = !showSecondaryActions }) {
+                            Text(if (showSecondaryActions) "Menos opções" else "Mais ações")
+                        }
+                        if (showSecondaryActions) {
+                            if (monthMeetings.isNotEmpty() && vm.can(AppPermissions.GENERATE_ASSIGNMENTS)) {
+                                TextButton(onClick = { showRegenerateConfirm = true }) { Text("Recalcular apoios") }
+                            }
+                            // Botão Equidade
+                            OutlinedButton(
+                                onClick = { showEquityDialog = true },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                            ) {
+                                Icon(Icons.Filled.BarChart, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Equidade", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
 
                         // Alternador de Visualização
@@ -1448,6 +1476,17 @@ private fun BrothersScreen(vm: AppViewModel) {
                                         )
                                     }
 
+                                    if (brother.trainee) {
+                                        Badge(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
+                                            Text(
+                                                "Aprendiz",
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    }
+
                                     if (!brother.active) {
                                         Badge(containerColor = MaterialTheme.colorScheme.errorContainer) {
                                             Text(
@@ -1531,8 +1570,9 @@ private fun BrothersScreen(vm: AppViewModel) {
 
     // Ficha / Perfil Completo do Irmão
     selectedBrotherForProfile?.let { brother ->
+        val current = vm.brothers.value.find { it.id == brother.id } ?: brother
         BrotherProfileDialog(
-            brother = brother,
+            brother = current,
             vm = vm,
             onDismiss = { selectedBrotherForProfile = null }
         )
@@ -1727,7 +1767,7 @@ private fun BrotherProfileDialog(
                             }
                             if (brother.trainee) {
                                 Text(
-                                    "Aprendiz não é escolhido automaticamente e não pode ser o segundo não qualificado de uma parte com duas pessoas.",
+                                    "Aprendiz com privilégios definidos participa da escala e aparece ao preencher vagas; em partes com duas vagas, evita-se escalar dois aprendizes ou não batizados juntos.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -2710,7 +2750,7 @@ private fun EquityStatisticsDialog(
                         ) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    "⚠ ${contar(report.unassignedActiveBrothers.size, "irmão ativo", "irmãos ativos")} sem designação no mês:",
+                                    "⚠ ${contar(report.unassignedActiveBrothers.size, "irmão com privilégio", "irmãos com privilégios")} sem designação no mês:",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onErrorContainer
@@ -2941,7 +2981,8 @@ private fun QuadroDoMesDialog(
                             val ok = withContext(Dispatchers.Main) {
                                 MonthBoardPrint.imprimir(
                                     context, mes, reunioes,
-                                    vm.brothers.value, vm.privileges.value
+                                    vm.brothers.value, vm.privileges.value,
+                                    vm.specialDates.value
                                 )
                             }
                             imprimindo = false

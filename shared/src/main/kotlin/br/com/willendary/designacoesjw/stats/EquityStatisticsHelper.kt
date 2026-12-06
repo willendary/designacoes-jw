@@ -44,7 +44,6 @@ object EquityStatisticsHelper {
         val monthMeetings = meetings.filter { it.date.endsWith("/$monthPrefix") }
 
         val assignments = monthMeetings.flatMap { it.assignments }
-        val activeBrothers = brothers.filter { it.active }
 
         val brotherCounts = mutableMapOf<Long, Int>()
         val brotherPrivilegeCounts = mutableMapOf<Long, MutableMap<String, Int>>()
@@ -57,6 +56,18 @@ object EquityStatisticsHelper {
 
             val map = brotherPrivilegeCounts.getOrPut(a.brotherId) { mutableMapOf() }
             map[privName] = (map[privName] ?: 0) + 1
+        }
+
+        // Apenas irmãos ativos com pelo menos um privilégio habilitado (ou já designados no mês)
+        // entram na paridade — irmãos/irmãs sem privilégios não poluem a distribuição.
+        val activePrivileges = privileges.filter { it.active }
+        val activeBrothers = brothers.filter { b ->
+            b.active && (
+                (brotherCounts[b.id] ?: 0) > 0 ||
+                    activePrivileges.any { p ->
+                        b.role.ordinal >= p.minRole.ordinal && AssignmentGenerator.isAuthorized(b, p)
+                    }
+                )
         }
 
         val ranking = activeBrothers.map { b ->

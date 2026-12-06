@@ -447,10 +447,11 @@ object DesktopFirestoreClient {
         val readerGrant = runCatching { ReaderGrant.valueOf(fields["readerGrant"]?.jsonObject?.get("stringValue")?.jsonPrimitive?.content ?: "NONE") }
             .getOrDefault(ReaderGrant.NONE)
         val statusArray = fields["allowedStatus"]?.jsonObject?.get("arrayValue")?.jsonObject?.get("values")?.jsonArray
-        // Ausente = todos permitidos, que é o comportamento anterior.
+        // Ausente ou vazio = todos permitidos, que é o comportamento anterior.
         val allowedStatus = statusArray
             ?.mapNotNull { runCatching { BrotherStatus.valueOf(it.jsonObject["stringValue"]?.jsonPrimitive?.content.orEmpty()) }.getOrNull() }
             ?.toSet()
+            ?.takeIf { it.isNotEmpty() }
             ?: BrotherStatus.entries.toSet()
 
         return Privilege(

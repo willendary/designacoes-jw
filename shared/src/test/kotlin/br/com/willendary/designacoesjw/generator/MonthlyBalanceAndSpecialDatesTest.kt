@@ -235,7 +235,7 @@ class MonthlyBalanceAndSpecialDatesTest {
     }
 
     @Test
-    fun aprendizNaoPodeSerEscaladoSozinhoNemQuandoTemPrivilégioCadastrado() {
+    fun aprendizComPrivilegioDeUmaVagaEhEscaladoEApareceAoPreencherVaga() {
         val privilege = Privilege(
             id = 1,
             name = "Som",
@@ -258,7 +258,75 @@ class MonthlyBalanceAndSpecialDatesTest {
             history = emptyList()
         )
 
-        assertFalse(meeting.assignments.any { it.brotherId == apprentice.id })
+        assertEquals(listOf(apprentice.id), meeting.assignments.map { it.brotherId })
+        val review = MeetingPlanner.reviewSupport(meeting, listOf(apprentice), listOf(privilege))
+        assertFalse("Aprendiz com privilégio definido não deve deixar pendência: ${review.issues}", review.pending)
+
+        val emptyMeeting = Meeting(id = 11, date = "02/12/2026", type = MeetingType.MIDWEEK.label)
+        val candidates = AssignmentGenerator.candidatesFor(
+            meeting = emptyMeeting,
+            privilegeId = privilege.id,
+            currentBrotherId = 0L,
+            brothers = listOf(apprentice),
+            privileges = listOf(privilege)
+        )
+        assertTrue("Aprendiz com privilégio definido deve aparecer ao preencher vaga", candidates.any { it.id == apprentice.id })
+    }
+
+    @Test
+    fun aprendizComPrivilegioDeDuasVagasEhEscaladoNoMesMesmoComVariosQualificados() {
+        val privilege = Privilege(
+            id = 1,
+            name = "Indicador",
+            quantity = 2,
+            allowedStatus = setOf(BrotherStatus.BAPTIZED, BrotherStatus.UNBAPTIZED)
+        )
+        val qualified = (1L..4L).map { id ->
+            Brother(id = id, name = "Qualificado $id", privileges = setOf(1), baptized = true)
+        }
+        val apprentice1 = Brother(id = 10, name = "Pedro Aprendiz", privileges = setOf(1), baptized = true, trainee = true)
+        val apprentice2 = Brother(id = 11, name = "Lucas Aprendiz", privileges = setOf(1), baptized = false, trainee = true)
+        val all = qualified + listOf(apprentice1, apprentice2)
+
+        val meetings = AssignmentGenerator.generateMonth(
+            yearMonth = YearMonth.of(2026, 12),
+            schedule = MeetingSchedule(firstDay = 3, secondDay = 6),
+            brothers = all,
+            privileges = listOf(privilege),
+            existingMeetings = emptyList(),
+            recalculate = true
+        )
+
+        val apprentice1Count = meetings.sumOf { m -> m.assignments.count { it.brotherId == apprentice1.id } }
+        val apprentice2Count = meetings.sumOf { m -> m.assignments.count { it.brotherId == apprentice2.id } }
+        assertTrue("Aprendiz 1 precisa ser escalado no mês (obteve $apprentice1Count)", apprentice1Count >= 2)
+        assertTrue("Aprendiz 2 precisa ser escalado no mês (obteve $apprentice2Count)", apprentice2Count >= 2)
+
+        // Nunca dois aprendizes/não batizados juntos na mesma reunião
+        meetings.forEach { m ->
+            val assigned = m.assignments.filter { it.privilegeId == privilege.id }
+                .mapNotNull { a -> all.firstOrNull { it.id == a.brotherId } }
+            val unqualifiedCount = assigned.count { it.trainee || !it.baptized }
+            assertTrue("Não pode juntar dois aprendizes na mesma parte em ${m.date}", unqualifiedCount <= 1)
+        }
+    }
+
+    @Test
+    fun preencherPrimeiraVagaDeDuasMostraAprendizAutorizadoEExcluiSemPrivilegio() {
+        val privilege = Privilege(id = 1, name = "Microfone", quantity = 2)
+        val apprenticeWithPriv = Brother(id = 2, name = "Pedro Aprendiz", privileges = setOf(1), trainee = true)
+        val apprenticeWithoutPriv = Brother(id = 3, name = "Sem Privilegio", privileges = emptySet(), trainee = true)
+        val emptyMeeting = Meeting(id = 12, date = "02/12/2026", type = MeetingType.MIDWEEK.label)
+
+        val candidates = AssignmentGenerator.candidatesFor(
+            meeting = emptyMeeting,
+            privilegeId = privilege.id,
+            currentBrotherId = 0L,
+            brothers = listOf(apprenticeWithPriv, apprenticeWithoutPriv),
+            privileges = listOf(privilege)
+        )
+
+        assertEquals(listOf(apprenticeWithPriv.id), candidates.map { it.id })
     }
 
     @Test

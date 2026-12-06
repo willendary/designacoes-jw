@@ -1,5 +1,11 @@
 # Histórico de versões — Designações JW
 
+## 0.13.2
+
+- Corrige a escalação e o preenchimento/troca de vagas para que aprendizes com privilégios definidos sejam escalados com equilíbrio mensal e apareçam na aba Escala (mantendo a proteção para não juntar dois aprendizes ou não batizados em partes com 2+ vagas).
+- Filtra a paridade (Equidade) para exibir apenas irmãos com privilégios habilitados (ou já designados no mês).
+- Implementa exportação de listas em PDF vetorial e documento Word real (.docx), além de impressão nativa, no Android e no Desktop (Quadro do mês, Lista por reunião e Lista de irmãos).
+
 ## 0.13.1
 
 - Corrige a geração automática para permitir aprendizes autorizados pelas configurações quando designados junto com um irmão qualificado; aprendizes não são escalados sozinhos.

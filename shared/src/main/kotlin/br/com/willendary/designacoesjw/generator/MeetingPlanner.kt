@@ -79,11 +79,7 @@ object MeetingPlanner {
         privileges.filter { AssignmentGenerator.isPrivilegeApplicableToMeeting(it, date, specialDates) }.forEach { p ->
             val assigned = meeting.assignments.filter { it.privilegeId == p.id }.map { it.brotherId }.distinct()
             val valid = assigned.count { id -> available(id) && byId[id]?.let { brother ->
-                val hasQualifiedPartner = assigned.any { otherId ->
-                    otherId != id && byId[otherId]?.let { other -> !other.trainee && other.baptized } == true
-                }
-                (!brother.trainee || (p.quantity >= 2 && hasQualifiedPartner)) &&
-                    brother.role.ordinal >= p.minRole.ordinal &&
+                brother.role.ordinal >= p.minRole.ordinal &&
                     AssignmentGenerator.isAuthorized(brother, p)
             } == true }
             val expected = p.quantity.coerceAtLeast(0)
@@ -91,6 +87,14 @@ object MeetingPlanner {
             filled += valid.coerceAtMost(expected)
             if (valid < expected) issues += "${p.name}: faltam ${expected - valid}."
             if (assigned.size > expected) issues += "${p.name}: há mais pessoas que vagas."
+            if (p.quantity >= 2) {
+                val unqualifiedCount = assigned.count { id ->
+                    byId[id]?.let { it.trainee || !it.baptized } == true
+                }
+                if (unqualifiedCount >= 2) {
+                    issues += "${p.name}: evite escalar dois aprendizes ou não batizados juntos."
+                }
+            }
         }
         meeting.program.forEachIndexed { index, item ->
             val expected = AssignmentGenerator.expectedCountFor(item)

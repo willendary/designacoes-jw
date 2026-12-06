@@ -117,7 +117,7 @@ object AssignmentGenerator {
             .sortedWith(
                 compareBy<Privilege> { p ->
                     activeBrothers.count { b ->
-                        (!b.trainee || p.quantity >= 2) && b.role.ordinal >= p.minRole.ordinal && isBrotherAuthorizedForPrivilege(b, p, privileges)
+                        b.role.ordinal >= p.minRole.ordinal && isBrotherAuthorizedForPrivilege(b, p, privileges)
                     }
                 }.thenBy { it.name.lowercase(Locale.ROOT) }
             )
@@ -164,15 +164,13 @@ object AssignmentGenerator {
             val candidates = activeBrothers
                 .filter { brother ->
                     brother.id !in usedInMeeting &&
-                        (!brother.trainee || privilege.quantity >= 2) &&
                         brother.role.ordinal >= privilege.minRole.ordinal &&
                         isBrotherAuthorizedForPrivilege(brother, privilege, privileges)
                 }
                 .sortedWith(
-                    // 0. Qualificados (batizados e não aprendizes) primeiro
-                    compareBy<Brother> { if (it.isUnqualified()) 1 else 0 }
-                        // 1. Equilíbrio mensal: quem tem MENOS designações no mês atual sempre tem prioridade
-                        .thenBy { monthlyAssignmentsCount[it.id] ?: 0 }
+                    // 1. Equilíbrio mensal: quem tem MENOS designações no mês atual sempre tem prioridade
+                    // (inclusive aprendizes com o privilégio habilitado, para não ficarem de fora da escala).
+                    compareBy<Brother> { monthlyAssignmentsCount[it.id] ?: 0 }
                         // 2. Evita escalar na reunião imediatamente seguinte quando empatados no mês
                         .thenBy { if (it.id in brothersInPreviousMeeting) 1 else 0 }
                         // 3. Evita repetir o mesmo privilégio dentro do mesmo mês
@@ -183,25 +181,23 @@ object AssignmentGenerator {
                         .thenBy { totalAssignmentsCount[it.id] ?: 0 }
                         // 6. Prioriza quem está há mais tempo sem fazer esse privilégio
                         .thenBy { lastAssignmentDate(it.id, privilege.id, history)?.toEpochDay() ?: 0L }
-                        // 7. Ordem alfabética para consistência determinística
+                        // 7. Em igualdade total, qualificados (batizados e não aprendizes) primeiro
+                        .thenBy { if (it.isUnqualified()) 1 else 0 }
+                        // 8. Ordem alfabética para consistência determinística
                         .thenBy { normalizeName(it.name) }
                 )
 
-            // No máximo um não qualificado por parte (quantity >= 2).
+            // Em privilégios com 2+ vagas, no máximo um não qualificado (aprendiz ou não batizado)
+            // por parte na mesma reunião, preservando o acompanhamento por irmão qualificado.
+            val existingForPrivilege = result.filter { it.privilegeId == privilege.id }
+            val existingUnqualified = existingForPrivilege.any { a ->
+                brothers.firstOrNull { it.id == a.brotherId }?.isUnqualified() == true
+            }
             val selected = mutableListOf<Brother>()
             for (candidate in candidates) {
                 if (selected.size >= remaining) break
-                val existingForPrivilege = result.filter { it.privilegeId == privilege.id }
-                val existingUnqualified = existingForPrivilege.any { a ->
-                    brothers.firstOrNull { it.id == a.brotherId }?.isUnqualified() == true
-                }
-                val hasQualifiedPartner = existingForPrivilege.any { a ->
-                    brothers.firstOrNull { it.id == a.brotherId }?.let { !it.isUnqualified() } == true
-                } || selected.any { !it.isUnqualified() }
-                // Aprendiz não fica sozinho: só entra em privilégio com duas ou mais vagas
-                // e quando já há (ou foi selecionado antes) um irmão qualificado na mesma parte.
-                if (candidate.trainee && (privilege.quantity < 2 || !hasQualifiedPartner)) continue
-                if (candidate.isUnqualified() && (existingUnqualified || selected.any { it.isUnqualified() })) continue
+                val alreadyHasUnqualified = existingUnqualified || selected.any { it.isUnqualified() }
+                if (privilege.quantity >= 2 && candidate.isUnqualified() && alreadyHasUnqualified) continue
                 selected += candidate
             }
             selected.forEach { brother ->
@@ -278,13 +274,13 @@ object AssignmentGenerator {
         val historyTotalCounts = otherMeetings.flatMap { it.assignments }.groupingBy { it.brotherId }.eachCount()
 
         val sorted = eligible.sortedWith(
-            compareBy<Brother> { if (it.isUnqualified()) 1 else 0 }
-                .thenBy { monthlyCounts[it.id] ?: 0 }
+            compareBy<Brother> { monthlyCounts[it.id] ?: 0 }
                 .thenBy { if (it.id in prevBrothers) 1 else 0 }
                 .thenBy { monthlyPrivCounts[it.id to privilegeId] ?: 0 }
                 .thenBy { historyPrivCounts[it.id to privilegeId] ?: 0 }
                 .thenBy { historyTotalCounts[it.id] ?: 0 }
                 .thenBy { lastAssignmentDate(it.id, privilegeId, otherMeetings)?.toEpochDay() ?: 0L }
+                .thenBy { if (it.isUnqualified()) 1 else 0 }
                 .thenBy { normalizeName(it.name) }
         )
 
@@ -296,6 +292,7 @@ object AssignmentGenerator {
             val last = lastAssignmentDate(brother.id, privilegeId, otherMeetings)
             val isRecommended = index < 3 && mCount <= minMonthly + 1 && !inPrev
             val parts = mutableListOf<String>()
+            if (brother.trainee) parts += "Aprendiz"
             parts += if (mCount == 0) "Sem partes no mês" else "${mCount}x no mês"
             if (inPrev) parts += "Fez na reunião anterior"
             if (last != null) parts += "Última: ${last.format(DATE_FORMATTER)}"
@@ -332,23 +329,19 @@ object AssignmentGenerator {
         if (currentBrotherId != 0L && meeting.assignments.none { it.privilegeId == privilegeId && it.brotherId == currentBrotherId }) return emptyList()
 
         // Já existe um não qualificado entre os demais designados desta parte?
-        // Se sim, a troca manual não pode introduzir um segundo não qualificado.
+        // Em partes com 2+ vagas, a troca/preenchimento manual não pode juntar dois não qualificados.
         val otherBrothersForPrivilege = meeting.assignments
             .filter { it.privilegeId == privilegeId && it.brotherId != currentBrotherId }
             .map { it.brotherId }
             .toSet()
-        val hasUnqualifiedOther = otherBrothersForPrivilege.any { id ->
+        val hasUnqualifiedOther = privilege.quantity >= 2 && otherBrothersForPrivilege.any { id ->
             brothers.firstOrNull { it.id == id }?.isUnqualified() ?: false
-        }
-        val hasQualifiedOther = otherBrothersForPrivilege.any { id ->
-            brothers.firstOrNull { it.id == id }?.let { !it.isUnqualified() } == true
         }
 
         return brothers.filter { brother ->
             brother.active &&
                 brother.id !in meeting.blockedBrotherIds &&
                 brother.id !in used &&
-                (!brother.trainee || (privilege.quantity >= 2 && hasQualifiedOther)) &&
                 !isBrotherUnavailableOn(brother, meetingDate) &&
                 brother.role.ordinal >= privilege.minRole.ordinal &&
                 isBrotherAuthorizedForPrivilege(brother, privilege, privileges) &&
@@ -416,9 +409,9 @@ object AssignmentGenerator {
 
         // allowedStatus: não batizado não pode fazer partes que exigem batismo
         // (Leitor do Livro, Leitor de A Sentinela). Vem da configuração do
-        // privilégio, não de código.
+        // privilégio, não de código. Conjunto vazio = qualquer um (compatibilidade).
         val status = if (brother.baptized) BrotherStatus.BAPTIZED else BrotherStatus.UNBAPTIZED
-        if (status !in privilege.allowedStatus) return false
+        if (privilege.allowedStatus.isNotEmpty() && status !in privilege.allowedStatus) return false
 
         // Para leitores, a opção do cadastro prevalece sobre os IDs
         // antigos de privilégios associados ao irmão.

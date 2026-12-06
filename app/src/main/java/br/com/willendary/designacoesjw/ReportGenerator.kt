@@ -1,163 +1,234 @@
 package br.com.willendary.designacoesjw
 
+import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.graphics.Paint
-import android.graphics.pdf.PdfDocument
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import android.provider.MediaStore
+import android.util.Log
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import br.com.willendary.designacoesjw.data.Brother
 import br.com.willendary.designacoesjw.data.Meeting
 import br.com.willendary.designacoesjw.data.Privilege
+import br.com.willendary.designacoesjw.data.SpecialDate
+import br.com.willendary.designacoesjw.export.DocxReportGenerator
+import br.com.willendary.designacoesjw.export.IcsExportHelper
+import br.com.willendary.designacoesjw.export.PdfReportGenerator
+import br.com.willendary.designacoesjw.export.ReportLayout
 import br.com.willendary.designacoesjw.util.Datas
 import java.io.File
 import java.io.FileOutputStream
 import java.time.YearMonth
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 object ReportGenerator {
-    fun sharePdf(context: Context, month: YearMonth, meetings: List<Meeting>, brothers: List<Brother>, privileges: List<Privilege>) =
-        share(context, generatePdf(context, month, meetings, brothers, privileges), "application/pdf")
+    private const val TAG = "ReportGenerator"
+    private const val MIME_PDF = "application/pdf"
+    private const val MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    private const val MIME_ICS = "text/calendar"
+    private const val DOWNLOADS_SUBDIR = "Designações JW"
 
-    fun shareDocx(context: Context, month: YearMonth, meetings: List<Meeting>, brothers: List<Brother>, privileges: List<Privilege>) =
-        share(context, generateDoc(context, month, meetings, brothers, privileges), "application/msword")
+    fun sharePdf(
+        context: Context,
+        month: YearMonth,
+        meetings: List<Meeting>,
+        brothers: List<Brother>,
+        privileges: List<Privilege>,
+        layout: ReportLayout = ReportLayout.MONTHLY_GRID,
+        specialDates: List<SpecialDate> = emptyList()
+    ): Boolean = runCatching {
+        val bytes = PdfReportGenerator.generatePdf(layout, month, meetings, brothers, privileges, specialDates)
+        val fileName = layout.fileName(month, "pdf")
+        val savedInDownloads = saveToDownloads(context, fileName, MIME_PDF, bytes)
+        val cacheFile = writeCacheFile(context, fileName, bytes)
+        if (savedInDownloads) {
+            Toast.makeText(context, "PDF salvo em Downloads/$DOWNLOADS_SUBDIR/$fileName", Toast.LENGTH_SHORT).show()
+        }
+        shareFile(context, cacheFile, MIME_PDF, "Exportar PDF")
+        true
+    }.onFailure { e ->
+        Log.e(TAG, "Falha ao exportar PDF", e)
+        Toast.makeText(context, "Não foi possível gerar o PDF: ${e.message ?: "erro inesperado"}", Toast.LENGTH_LONG).show()
+    }.getOrDefault(false)
 
-    fun shareIcs(context: Context, month: YearMonth, meetings: List<Meeting>, brothers: List<Brother>, privileges: List<Privilege>) =
-        share(context, generateIcs(context, month, meetings, brothers, privileges), "text/calendar")
+    fun shareDocx(
+        context: Context,
+        month: YearMonth,
+        meetings: List<Meeting>,
+        brothers: List<Brother>,
+        privileges: List<Privilege>,
+        layout: ReportLayout = ReportLayout.MONTHLY_GRID,
+        specialDates: List<SpecialDate> = emptyList()
+    ): Boolean = runCatching {
+        val bytes = DocxReportGenerator.generateDocx(layout, month, meetings, brothers, privileges, specialDates)
+        val fileName = layout.fileName(month, "docx")
+        val savedInDownloads = saveToDownloads(context, fileName, MIME_DOCX, bytes)
+        val cacheFile = writeCacheFile(context, fileName, bytes)
+        if (savedInDownloads) {
+            Toast.makeText(context, "Documento salvo em Downloads/$DOWNLOADS_SUBDIR/$fileName", Toast.LENGTH_SHORT).show()
+        }
+        shareFile(context, cacheFile, MIME_DOCX, "Exportar Documento Word (.docx)")
+        true
+    }.onFailure { e ->
+        Log.e(TAG, "Falha ao exportar DOCX", e)
+        Toast.makeText(context, "Não foi possível gerar o documento: ${e.message ?: "erro inesperado"}", Toast.LENGTH_LONG).show()
+    }.getOrDefault(false)
+
+    fun shareIcs(
+        context: Context,
+        month: YearMonth,
+        meetings: List<Meeting>,
+        brothers: List<Brother>,
+        privileges: List<Privilege>
+    ): Boolean = runCatching {
+        val ics = IcsExportHelper.generateIcs(meetings, brothers, privileges)
+        val fileName = "designacoes-${month.year}-${month.monthValue.toString().padStart(2, '0')}.ics"
+        val cacheFile = writeCacheFile(context, fileName, ics.toByteArray(Charsets.UTF_8))
+        shareFile(context, cacheFile, MIME_ICS, "Exportar Calendário (.ics)")
+        true
+    }.onFailure { e ->
+        Log.e(TAG, "Falha ao exportar ICS", e)
+        Toast.makeText(context, "Não foi possível exportar o calendário: ${e.message ?: "erro inesperado"}", Toast.LENGTH_LONG).show()
+    }.getOrDefault(false)
 
     /**
-     * Grade do mês em PDF, paisagem A4 (842×595).
-     *
-     * É a mesma ideia da versão em tela, `MonthBoard`, de `shared`: uma linha
-     * por reunião, uma coluna por privilégio mecânico ativo. Aqui sai
-     * vetorial, para quem quer imprimir em qualidade infinita; lá é o que o
-     * usuário fotografa na parede. **As duas precisam evoluir juntas** — duas
-     * grades do mês que divergem em quebra de linha ou em privilégio é
-     * exatamente o defeito que a `MonthBoard` veio unificar, então qualquer
-     * mudança numa tem que entrar na outra.
+     * Imprime diretamente usando o serviço nativo de impressão do Android (PrintManager)
+     * com o PDF vetorial gerado por [PdfReportGenerator]. Também permite "Salvar como PDF"
+     * nativamente no diálogo do sistema.
      */
-    private fun generatePdf(context: Context, month: YearMonth, meetings: List<Meeting>, brothers: List<Brother>, privileges: List<Privilege>): File {
-        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(dir, "designacoes-${month.year}-${month.monthValue.toString().padStart(2, '0')}.pdf")
-        val activePrivileges = privileges.filter { it.active }.sortedBy { it.name.lowercase(Locale.getDefault()) }
-        val sortedMeetings = meetings.sortedBy { parseDate(it.date) }
-        val pdf = PdfDocument()
-        val pageWidth = 842
-        val pageHeight = 595
-        val margin = 28f
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 20f; typeface = android.graphics.Typeface.DEFAULT_BOLD }
-        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9f; typeface = android.graphics.Typeface.DEFAULT_BOLD }
-        val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 8.5f }
-        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.7f }
-        val dateWidth = 72f
-        val privilegeWidth = if (activePrivileges.isEmpty()) 0f else (pageWidth - 2 * margin - dateWidth) / activePrivileges.size
-        val rowHeight = 34f
-        var pageNumber = 1
-        var page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-        var canvas = page.canvas
-        var y = margin
-
-        fun drawHeader() {
-            canvas.drawText("DESIGNAÇÕES — ${monthLabel(month)}", margin, y + 20f, titlePaint)
-            y += 48f
-            var x = margin
-            canvas.drawRect(x, y, x + dateWidth, y + rowHeight, linePaint)
-            canvas.drawText("Data", x + 6f, y + 21f, headerPaint)
-            x += dateWidth
-            activePrivileges.forEach { privilege ->
-                canvas.drawRect(x, y, x + privilegeWidth, y + rowHeight, linePaint)
-                drawWrapped(canvas, privilege.name, x + 5f, y + 12f, privilegeWidth - 10f, headerPaint, 10f, 2)
-                x += privilegeWidth
-            }
-            y += rowHeight
+    fun printPdf(
+        context: Context,
+        month: YearMonth,
+        meetings: List<Meeting>,
+        brothers: List<Brother>,
+        privileges: List<Privilege>,
+        layout: ReportLayout = ReportLayout.MONTHLY_GRID,
+        specialDates: List<SpecialDate> = emptyList()
+    ): Boolean = runCatching {
+        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+            ?: error("Serviço de impressão indisponível neste aparelho.")
+        val bytes = PdfReportGenerator.generatePdf(layout, month, meetings, brothers, privileges, specialDates)
+        val jobName = when (layout) {
+            ReportLayout.BROTHERS_LIST -> "Designações JW — Lista de Irmãos"
+            else -> "Designações JW — ${layout.label} (${Datas.mesEAno(month)})"
         }
-
-        drawHeader()
-        sortedMeetings.forEach { meeting ->
-            if (y + rowHeight > pageHeight - margin) {
-                pdf.finishPage(page)
-                pageNumber++
-                page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-                canvas = page.canvas
-                y = margin
-                drawHeader()
-            }
-            var x = margin
-            canvas.drawRect(x, y, x + dateWidth, y + rowHeight, linePaint)
-            drawWrapped(canvas, dateWithWeekday(meeting.date), x + 5f, y + 12f, dateWidth - 10f, cellPaint, 9f, 2)
-            x += dateWidth
-            activePrivileges.forEach { privilege ->
-                canvas.drawRect(x, y, x + privilegeWidth, y + rowHeight, linePaint)
-                val names = meeting.assignments.filter { it.privilegeId == privilege.id }
-                    .mapNotNull { assignment -> brothers.find { it.id == assignment.brotherId }?.name }
-                drawWrapped(canvas, if (names.isEmpty()) "—" else names.joinToString("\n"), x + 5f, y + 11f, privilegeWidth - 10f, cellPaint, 9f, 3)
-                x += privilegeWidth
-            }
-            y += rowHeight
+        val mediaSize = if (layout.isLandscape) {
+            PrintAttributes.MediaSize.ISO_A4.asLandscape()
+        } else {
+            PrintAttributes.MediaSize.ISO_A4
         }
-        pdf.finishPage(page)
-        FileOutputStream(file).use { pdf.writeTo(it) }
-        pdf.close()
-        return file
-    }
+        printManager.print(
+            jobName,
+            PdfBytesPrintAdapter(bytes, layout.fileName(month, "pdf")),
+            PrintAttributes.Builder()
+                .setMediaSize(mediaSize)
+                .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                .build()
+        )
+        true
+    }.onFailure { e ->
+        Log.e(TAG, "Falha ao imprimir", e)
+        Toast.makeText(context, "Não foi possível abrir a impressão: ${e.message ?: "erro inesperado"}", Toast.LENGTH_LONG).show()
+    }.getOrDefault(false)
 
-    private fun generateDoc(context: Context, month: YearMonth, meetings: List<Meeting>, brothers: List<Brother>, privileges: List<Privilege>): File {
+    private fun writeCacheFile(context: Context, fileName: String, bytes: ByteArray): File {
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(dir, "designacoes-${month.year}-${month.monthValue.toString().padStart(2, '0')}.doc")
-        val html = br.com.willendary.designacoesjw.export.HtmlReportGenerator.generateHtml(month, meetings, brothers, privileges)
-        file.writeText(html, Charsets.UTF_8)
-        return file
+        return File(dir, fileName).apply { writeBytes(bytes) }
     }
 
-    private fun generateIcs(context: Context, month: YearMonth, meetings: List<Meeting>, brothers: List<Brother>, privileges: List<Privilege>): File {
-        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(dir, "designacoes-${month.year}-${month.monthValue.toString().padStart(2, '0')}.ics")
-        val ics = br.com.willendary.designacoesjw.export.IcsExportHelper.generateIcs(meetings, brothers, privileges)
-        file.writeText(ics, Charsets.UTF_8)
-        return file
-    }
-
-    private fun drawWrapped(canvas: android.graphics.Canvas, text: String, x: Float, startY: Float, width: Float, paint: Paint, lineHeight: Float, maxLines: Int) {
-        var currentY = startY
-        text.split("\n").take(maxLines).forEach { paragraph ->
-            var line = ""
-            paragraph.split(" ").forEach { word ->
-                val candidate = if (line.isEmpty()) word else "$line $word"
-                if (paint.measureText(candidate) > width && line.isNotEmpty()) {
-                    canvas.drawText(line, x, currentY, paint)
-                    currentY += lineHeight
-                    line = word
-                } else line = candidate
+    /**
+     * Salva cópia em Downloads/Designações JW no Android 10+ via MediaStore (sem exigir
+     * permissão de armazenamento). Em falhas, retorna false sem interromper o compartilhamento.
+     */
+    private fun saveToDownloads(context: Context, fileName: String, mime: String, bytes: ByteArray): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        return runCatching {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, mime)
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOADS_SUBDIR")
+                put(MediaStore.Downloads.IS_PENDING, 1)
             }
-            if (line.isNotEmpty() && currentY <= startY + lineHeight * (maxLines - 1)) {
-                canvas.drawText(line, x, currentY, paint)
-                currentY += lineHeight
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+            try {
+                resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("Fluxo de saída nulo")
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                true
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
             }
-        }
+        }.onFailure { Log.w(TAG, "Não foi possível salvar cópia em Downloads", it) }.getOrDefault(false)
     }
 
-    private fun share(context: Context, file: File, mime: String) {
+    private fun shareFile(context: Context, file: File, mime: String, chooserTitle: String) {
         val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, file.name)
+            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }, "Compartilhar relatório"))
+        }
+        context.startActivity(Intent.createChooser(sendIntent, chooserTitle))
     }
 
-    private fun dateWithWeekday(value: String): String {
-        val date = parseDate(value)
-        if (date == java.time.LocalDate.MIN) return value
-        val weekday = Datas.diaDaSemana(date)
-        return value + "\n" + weekday
+    private class PdfBytesPrintAdapter(
+        private val pdfBytes: ByteArray,
+        private val documentName: String
+    ) : PrintDocumentAdapter() {
+
+        override fun onLayout(
+            oldAttributes: PrintAttributes?,
+            newAttributes: PrintAttributes,
+            cancellationSignal: CancellationSignal?,
+            callback: LayoutResultCallback,
+            extras: Bundle?
+        ) {
+            if (cancellationSignal?.isCanceled == true) {
+                callback.onLayoutCancelled()
+                return
+            }
+            val info = PrintDocumentInfo.Builder(documentName)
+                .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                .setPageCount(PrintDocumentInfo.PAGE_COUNT_UNKNOWN)
+                .build()
+            callback.onLayoutFinished(info, true)
+        }
+
+        override fun onWrite(
+            pages: Array<out PageRange>?,
+            destination: ParcelFileDescriptor,
+            cancellationSignal: CancellationSignal?,
+            callback: WriteResultCallback
+        ) {
+            if (cancellationSignal?.isCanceled == true) {
+                callback.onWriteCancelled()
+                return
+            }
+            try {
+                FileOutputStream(destination.fileDescriptor).use { out ->
+                    out.write(pdfBytes)
+                    out.flush()
+                }
+                callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+            } catch (e: Exception) {
+                Log.e(TAG, "Falha ao gravar PDF para impressão", e)
+                callback.onWriteFailed(e.message)
+            }
+        }
     }
-
-    private fun parseDate(value: String) = runCatching {
-        java.time.LocalDate.parse(value, DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-    }.getOrNull() ?: java.time.LocalDate.MIN
-
-    private fun monthLabel(month: YearMonth): String = Datas.mesEAnoEmCaixaAlta(month)
-
-    private fun xmlEscape(value: String): String =
-        value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
 }

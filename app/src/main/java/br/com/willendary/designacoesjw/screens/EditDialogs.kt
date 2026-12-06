@@ -370,6 +370,7 @@ fun EditPrivilegeDialog(
                         allowedDays = dias,
                         minRole = papelMinimo,
                         kind = tipo,
+                        maleOnly = somenteIrmãos,
                         readerGrant = habilitacao,
                         allowedStatus = estados
                     ),

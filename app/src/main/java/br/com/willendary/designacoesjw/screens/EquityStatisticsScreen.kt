@@ -116,7 +116,7 @@ fun EquityStatisticsScreen(vm: AppViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(JwTheme.spacing.sm)
                     ) {
                         Icon(Icons.Default.Info, null, tint = JwTheme.colors.perigo, modifier = Modifier.size(18.dp))
-                        Text("Irmãos ativos sem designação neste mês:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        Text("Irmãos com privilégios sem designação neste mês:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                     }
                     Text(
                         report.unassignedActiveBrothers.joinToString(" • ") { it.name },
@@ -223,9 +223,9 @@ fun EquityStatisticsScreen(vm: AppViewModel) {
             item {
                 JwCard {
                     Icon(Icons.Default.Person, null, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.outline)
-                    Text("Nenhum irmão cadastrado.", fontWeight = FontWeight.SemiBold)
+                    Text("Nenhum irmão com privilégios habilitados.", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Cadastre os irmãos em 'Irmãos & Irmãs' para a distribuição do mês aparecer aqui.",
+                        "Defina privilégios em 'Irmãos & Irmãs' para acompanhar a distribuição de paridade do mês aqui.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline
                     )

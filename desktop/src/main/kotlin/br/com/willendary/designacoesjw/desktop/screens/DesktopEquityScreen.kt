@@ -85,7 +85,7 @@ fun DesktopEquityScreen(c: StoreController) {
                 Text("Partes atribuídas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             JwCard(modifier = Modifier.weight(1f)) {
-                Text("Irmãos Ativos sem Parte", style = MaterialTheme.typography.labelMedium)
+                Text("Com Privilégios sem Parte", style = MaterialTheme.typography.labelMedium)
                 Text("${report.unassignedActiveBrothers.size}", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text("Precisam de inclusão", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -97,7 +97,7 @@ fun DesktopEquityScreen(c: StoreController) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(JwTheme.spacing.md)) {
                     Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(24.dp))
                     Column(Modifier.weight(1f)) {
-                        JwCardTitle("Atenção à equidade: irmãos ativos sem nenhuma designação neste mês")
+                        JwCardTitle("Atenção à equidade: irmãos com privilégios sem nenhuma designação neste mês")
                         Text(
                             report.unassignedActiveBrothers.joinToString(" • ") { it.name },
                             style = MaterialTheme.typography.bodyMedium
@@ -113,6 +113,18 @@ fun DesktopEquityScreen(c: StoreController) {
         // Lista densa: aqui o cartão por linha só atrapalharia a varredura do
         // olho e custaria uma borda por irmão. Divisória entre as linhas.
         LazyColumn(verticalArrangement = Arrangement.spacedBy(JwTheme.spacing.xs), modifier = Modifier.fillMaxSize()) {
+            if (report.ranking.isEmpty()) {
+                item {
+                    JwCard {
+                        Text("Nenhum irmão com privilégios habilitados.", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Defina privilégios em 'Irmãos & Irmãs' para acompanhar a paridade do mês aqui.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
             items(report.ranking, key = { it.brother.id }) { item ->
                 val fraction = item.count.toFloat() / maxCount.toFloat()
                 Column(

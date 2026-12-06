@@ -545,6 +545,17 @@ class AppRepository(context: Context) {
             val o = a.getJSONObject(i)
             val roleStr = o.optString("minRole", "PUBLISHER")
             val minRole = runCatching { BrotherRole.valueOf(roleStr) }.getOrDefault(BrotherRole.PUBLISHER)
+            val kind = runCatching { PartKind.valueOf(o.optString("kind", "INDIVIDUAL")) }.getOrDefault(PartKind.INDIVIDUAL)
+            val grant = runCatching { ReaderGrant.valueOf(o.optString("readerGrant", "NONE")) }.getOrDefault(ReaderGrant.NONE)
+            val statusArray = o.optJSONArray("allowedStatus")
+            val allowedStatus = if (statusArray != null && statusArray.length() > 0) {
+                (0 until statusArray.length())
+                    .mapNotNull { idx -> runCatching { BrotherStatus.valueOf(statusArray.getString(idx)) }.getOrNull() }
+                    .toSet()
+                    .ifEmpty { BrotherStatus.entries.toSet() }
+            } else {
+                BrotherStatus.entries.toSet()
+            }
             Privilege(
                 id = o.getLong("id"),
                 name = o.getString("name"),
@@ -552,7 +563,10 @@ class AppRepository(context: Context) {
                 active = o.optBoolean("active", true),
                 allowedDays = loadIntSet(o.optJSONArray("allowedDays")),
                 minRole = minRole,
-                maleOnly = o.optBoolean("maleOnly", true)
+                maleOnly = o.optBoolean("maleOnly", true),
+                kind = kind,
+                allowedStatus = allowedStatus,
+                readerGrant = grant
             )
         }
     }
@@ -1103,10 +1117,11 @@ class AppRepository(context: Context) {
             .getOrDefault(PartKind.INDIVIDUAL)
         val grant = runCatching { ReaderGrant.valueOf(d["readerGrant"]?.toString() ?: "NONE") }
             .getOrDefault(ReaderGrant.NONE)
-        // Ausente = todos os status permitidos, que é o comportamento anterior.
+        // Ausente ou vazio = todos os status permitidos, que é o comportamento anterior.
         val status = (d["allowedStatus"] as? List<*>)
             ?.mapNotNull { runCatching { BrotherStatus.valueOf(it.toString()) }.getOrNull() }
             ?.toSet()
+            ?.takeIf { it.isNotEmpty() }
             ?: BrotherStatus.entries.toSet()
         return Privilege(
             id = id,

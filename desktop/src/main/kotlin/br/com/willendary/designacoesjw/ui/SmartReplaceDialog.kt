@@ -131,6 +131,13 @@ fun JwSmartReplaceDialog(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                            if (item.brother.trainee) {
+                                                JwPillBadge(
+                                                    text = "Aprendiz",
+                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
                                             if (item.recommended) {
                                                 JwPillBadge(
                                                     text = "Sugerido",
