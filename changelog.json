@@ -1,4 +1,14 @@
 {
+  "0.13.1": {
+    "android": [
+      "Aprendizes podem ser escalados em privilégios que permitem publicadores não batizados, desde que não fiquem sozinhos na designação.",
+      "Sugestões de substituição e revisão de pendências respeitam a mesma regra de elegibilidade.",
+      "Geração mensal testada para não omitir semanas; Assembleia ou Congresso no domingo cancela a reunião de meio de semana anterior e a reunião do fim de semana."
+    ],
+    "desktop": [
+      "Mesmas correções de elegibilidade de aprendizes e datas especiais da versão Android."
+    ]
+  },
   "0.13.0": {
     "android": [
       "Equilíbrio mensal aprimorado na geração automática de privilégios, evitando grandes disparidades entre irmãos elegíveis.",
