@@ -146,4 +146,146 @@ class MonthlyBalanceAndSpecialDatesTest {
         assertTrue("Após remover, a designação fica em branco", cleared.assignments.isEmpty())
         assertEquals(1, AssignmentGenerator.missingAssignments(cleared, listOf(priv)).size)
     }
+
+
+    @Test
+    fun geraTodasAsDatasDeReuniaoDoMesSemPularSemanas() {
+        val meetings = AssignmentGenerator.generateMonth(
+            yearMonth = YearMonth.of(2026, 12),
+            schedule = MeetingSchedule(firstDay = 3, secondDay = 6),
+            brothers = listOf(Brother(id = 1, name = "João", privileges = setOf(1))),
+            privileges = listOf(Privilege(id = 1, name = "Som")),
+            existingMeetings = emptyList(),
+            recalculate = true
+        )
+
+        assertEquals(
+            listOf("02/12/2026", "05/12/2026", "09/12/2026", "12/12/2026",
+                "16/12/2026", "19/12/2026", "23/12/2026", "26/12/2026", "30/12/2026"),
+            meetings.map { it.date }
+        )
+    }
+
+    @Test
+    fun assembleiaNoDomingoCancelaReuniaoAnteriorEConservaAsOutrasSemanas() {
+        val specialDates = listOf(
+            SpecialDate(
+                id = 20,
+                startDate = "13/12/2026",
+                endDate = "13/12/2026",
+                kind = SpecialDateKind.ASSEMBLY
+            )
+        )
+        val existing = listOf(
+            Meeting(900, "09/12/2026", MeetingType.MIDWEEK.label),
+            Meeting(901, "12/12/2026", MeetingType.WEEKEND.label)
+        )
+
+        val meetings = AssignmentGenerator.generateMonth(
+            yearMonth = YearMonth.of(2026, 12),
+            schedule = MeetingSchedule(firstDay = 3, secondDay = 6),
+            brothers = listOf(Brother(id = 1, name = "João", privileges = setOf(1))),
+            privileges = listOf(Privilege(id = 1, name = "Som")),
+            existingMeetings = existing,
+            recalculate = true,
+            specialDates = specialDates
+        )
+
+        assertEquals(
+            listOf("02/12/2026", "05/12/2026", "16/12/2026", "19/12/2026",
+                "23/12/2026", "26/12/2026", "30/12/2026"),
+            meetings.map { it.date }
+        )
+        assertFalse(meetings.any { it.id == 900L || it.id == 901L })
+    }
+
+    @Test
+    fun aprendizNaoBatizadoPodeSerDesignadoQuandoConfiguracaoPermiteEHaParQualificado() {
+        val privilege = Privilege(
+            id = 1,
+            name = "Som",
+            quantity = 2,
+            allowedStatus = setOf(BrotherStatus.BAPTIZED, BrotherStatus.UNBAPTIZED)
+        )
+        val apprentice = Brother(
+            id = 2,
+            name = "Pedro Aprendiz",
+            privileges = setOf(1),
+            baptized = false,
+            trainee = true
+        )
+        val qualified = Brother(
+            id = 1,
+            name = "João",
+            privileges = setOf(1),
+            baptized = true
+        )
+
+        val meeting = AssignmentGenerator.generateMeeting(
+            date = java.time.LocalDate.of(2026, 12, 2),
+            blocked = emptySet(),
+            brothers = listOf(apprentice, qualified),
+            privileges = listOf(privilege),
+            history = emptyList()
+        )
+
+        assertEquals(setOf(1L, 2L), meeting.assignments.map { it.brotherId }.toSet())
+        val review = MeetingPlanner.reviewSupport(meeting, listOf(apprentice, qualified), listOf(privilege))
+        assertFalse("Aprendiz autorizado e acompanhado não deve deixar pendência: ${review.issues}", review.pending)
+    }
+
+    @Test
+    fun aprendizNaoPodeSerEscaladoSozinhoNemQuandoTemPrivilégioCadastrado() {
+        val privilege = Privilege(
+            id = 1,
+            name = "Som",
+            quantity = 1,
+            allowedStatus = setOf(BrotherStatus.BAPTIZED, BrotherStatus.UNBAPTIZED)
+        )
+        val apprentice = Brother(
+            id = 2,
+            name = "Pedro Aprendiz",
+            privileges = setOf(1),
+            baptized = false,
+            trainee = true
+        )
+
+        val meeting = AssignmentGenerator.generateMeeting(
+            date = java.time.LocalDate.of(2026, 12, 2),
+            blocked = emptySet(),
+            brothers = listOf(apprentice),
+            privileges = listOf(privilege),
+            history = emptyList()
+        )
+
+        assertFalse(meeting.assignments.any { it.brotherId == apprentice.id })
+    }
+
+    @Test
+    fun substituicaoPodeSugerirAprendizAutorizadoQuandoJaHaIrmaoQualificadoNaParte() {
+        val privilege = Privilege(
+            id = 1,
+            name = "Som",
+            quantity = 2,
+            allowedStatus = setOf(BrotherStatus.BAPTIZED, BrotherStatus.UNBAPTIZED)
+        )
+        val qualified = Brother(id = 1, name = "João", privileges = setOf(1), baptized = true)
+        val apprentice = Brother(id = 2, name = "Pedro Aprendiz", privileges = setOf(1), baptized = false, trainee = true)
+        val meeting = Meeting(
+            id = 10,
+            date = "02/12/2026",
+            type = MeetingType.MIDWEEK.label,
+            assignments = listOf(Assignment(1, qualified.id))
+        )
+
+        val candidates = AssignmentGenerator.candidatesFor(
+            meeting = meeting,
+            privilegeId = privilege.id,
+            currentBrotherId = 0L,
+            brothers = listOf(qualified, apprentice),
+            privileges = listOf(privilege)
+        )
+
+        assertTrue(candidates.any { it.id == apprentice.id })
+    }
 }
