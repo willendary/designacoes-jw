@@ -1,5 +1,12 @@
 # Histórico de versões — Designações JW
 
+## 0.13.1
+
+- Corrige a geração automática para permitir aprendizes autorizados pelas configurações quando designados junto com um irmão qualificado; aprendizes não são escalados sozinhos.
+- Alinha as sugestões de substituição e a revisão de pendências à mesma regra de elegibilidade.
+- Reforça a geração de todas as semanas do mês e o cancelamento da reunião de meio de semana anterior e da reunião do fim de semana quando Assembleia/Congresso ocorre no domingo.
+
+
 ## 0.12.5
 
 - Corrige a geração automática de leitores de A Sentinela: opção desmarcada exclui o irmão, mesmo que um ID de privilégio antigo ainda esteja associado.
