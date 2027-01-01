@@ -1,5 +1,11 @@
 # Histórico de versões — Designações JW
 
+## 0.13.5
+
+- Corrige a autorização de Leitor de A Sentinela: IDs antigos não substituem a habilitação específica do irmão, inclusive em privilégios legados.
+- Ao gerar ou recalcular, revalida designações preservadas e remove leitores que não estejam mais habilitados, ativos ou elegíveis.
+
+
 ## 0.13.4
 
 - Permite alterar a data de uma reunião depois de preencher as designações, preservando os participantes, o programa e as demais informações.
