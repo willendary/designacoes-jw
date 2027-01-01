@@ -2349,6 +2349,7 @@ private fun MeetingCardItem(
     val missing = c.missingAssignments(m)
     val review = MeetingPlanner.reviewSupport(m, c.data.brothers, c.data.privileges, c.data.specialDates)
     var showQuickUnavailability by remember { mutableStateOf(false) }
+    var editingDate by remember(m.id, m.date) { mutableStateOf<String?>(null) }
 
     val dateParts = m.date.split("/")
     val dayNum = dateParts.getOrNull(0) ?: "--"
@@ -2395,6 +2396,7 @@ private fun MeetingCardItem(
 
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         JwCardTitle(m.type)
+                        TextButton(onClick = { editingDate = m.date }) { Text("Alterar data") }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (!review.pending) {
                                 Badge(containerColor = JwTheme.colors.sucessoContainer) {
@@ -2568,6 +2570,34 @@ private fun MeetingCardItem(
                 }
             }
         }
+    }
+
+    editingDate?.let { initialDate ->
+        var dateDraft by remember(initialDate) { mutableStateOf(initialDate) }
+        AlertDialog(
+            onDismissRequest = { editingDate = null },
+            title = { Text("Alterar data da reunião") },
+            text = {
+                Column(Modifier.width(380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = dateDraft,
+                        onValueChange = { dateDraft = it },
+                        label = { Text("Nova data (dd/MM/aaaa)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("As designações existentes serão preservadas. Na semana da visita, Leitura do Livro e A Sentinela serão removidas.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val error = c.updateMeetingDate(m.id, dateDraft.trim())
+                    if (error != null) c.reportError(error)
+                    editingDate = if (error == null) null else editingDate
+                }) { Text("Salvar") }
+            },
+            dismissButton = { TextButton(onClick = { editingDate = null }) { Text("Cancelar") } }
+        )
     }
 
     if (showQuickUnavailability) {
