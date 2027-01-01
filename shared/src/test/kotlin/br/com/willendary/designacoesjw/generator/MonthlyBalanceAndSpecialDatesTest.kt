@@ -79,8 +79,15 @@ class MonthlyBalanceAndSpecialDatesTest {
     @Test
     fun `visita do viajante mantem reunioes mas omite leitor de A Sentinela`() {
         val som = Privilege(id = 1, name = "Som", quantity = 1)
-        val sentinela = Privilege(
+        val livro = Privilege(
             id = 2,
+            name = "Leitor do Livro",
+            quantity = 1,
+            allowedDays = setOf(3),
+            readerGrant = ReaderGrant.BOOK
+        )
+        val sentinela = Privilege(
+            id = 3,
             name = "Leitor de A Sentinela",
             quantity = 1,
             allowedDays = setOf(6),
@@ -98,7 +105,7 @@ class MonthlyBalanceAndSpecialDatesTest {
             yearMonth = YearMonth.of(2026, 12),
             schedule = MeetingSchedule(firstDay = 3, secondDay = 6),
             brothers = brothers,
-            privileges = listOf(som, sentinela),
+            privileges = listOf(som, livro, sentinela),
             existingMeetings = emptyList(),
             recalculate = true,
             specialDates = visit
@@ -107,7 +114,9 @@ class MonthlyBalanceAndSpecialDatesTest {
         val visitWeekend = meetings.firstOrNull { it.date == "19/12/2026" }
         assertNotNull("Fim de semana da visita deve existir", visitWeekend)
         assertTrue("Som continua designado na visita", visitWeekend!!.assignments.any { it.privilegeId == som.id })
+        assertFalse("Leitura do Livro não deve ser aplicável na visita", AssignmentGenerator.isPrivilegeApplicableToMeeting(livro, AssignmentGenerator.parseDate(visitWeekend.date), visit))
         assertFalse("Leitor de A Sentinela não deve ser designado na visita", visitWeekend.assignments.any { it.privilegeId == sentinela.id })
+        assertFalse("Leitor de A Sentinela não deve ser aplicável na visita", AssignmentGenerator.isPrivilegeApplicableToMeeting(sentinela, AssignmentGenerator.parseDate(visitWeekend.date), visit))
 
         val normalWeekend = meetings.firstOrNull { it.date == "12/12/2026" }
         assertNotNull(normalWeekend)
