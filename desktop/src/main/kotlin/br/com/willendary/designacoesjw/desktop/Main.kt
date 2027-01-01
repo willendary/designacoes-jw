@@ -772,6 +772,17 @@ class StoreController {
         } + generated).sortedBy { AssignmentGenerator.parseDate(it.date) }))
     }
 
+    fun updateMeetingDate(meetingId: Long, newDateText: String): String? {
+        val newDate = AssignmentGenerator.parseDate(newDateText)
+        if (newDate == LocalDate.MIN) return "Data inválida. Use dd/MM/aaaa."
+        val current = data.meetings.firstOrNull { it.id == meetingId } ?: return "Reunião não encontrada."
+        val normalized = newDate.format(AssignmentGenerator.DATE_FORMATTER)
+        if (data.meetings.any { it.id != meetingId && it.date == normalized }) return "Já existe uma reunião cadastrada nesta data."
+        val updated = MeetingPlanner.updateMeetingDate(current, newDate, data.specialDates, data.privileges)
+        save(data.copy(meetings = data.meetings.map { if (it.id == meetingId) updated else it }))
+        return null
+    }
+
     fun removeAssignment(meetingId: Long, privilegeId: Long, brotherId: Long) {
         save(data.copy(meetings = data.meetings.map { m ->
             if (m.id != meetingId) m else AssignmentGenerator.removeAssignment(m, privilegeId, brotherId)
