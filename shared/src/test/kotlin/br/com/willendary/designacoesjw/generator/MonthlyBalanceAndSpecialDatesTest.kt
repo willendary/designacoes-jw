@@ -450,8 +450,6 @@ class MonthlyBalanceAndSpecialDatesTest {
         )
         assertEquals(setOf(qualified.id, apprenticeUnbaptized.id), generated.assignments.map { it.brotherId }.toSet())
     }
-}
- 
     @Test
     fun leitorDeSentinelaExigeHabilitacaoExplicitaMesmoComIdLegado() {
         val sentinel = Privilege(id = 90, name = "Sentinela", quantity = 1)
@@ -509,3 +507,4 @@ class MonthlyBalanceAndSpecialDatesTest {
             generated.assignments.none { it.privilegeId == sentinel.id && it.brotherId == antigoLeitor.id }
         )
     }
+}
