@@ -934,6 +934,7 @@ internal fun MeetingCardView(
     var replaceTarget by remember { mutableStateOf<Triple<Long, Long, Long>?>(null) }
     var showQuickUnavailability by remember { mutableStateOf(false) }
     var exportingImage by remember { mutableStateOf(false) }
+    var editingDate by remember(meeting.id, meeting.date) { mutableStateOf<String?>(null) }
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
     val dateParts = meeting.date.split("/")
@@ -968,6 +969,11 @@ internal fun MeetingCardView(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold
                     )
+                    TextButton(
+                        enabled = vm.can(AppPermissions.GENERATE_ASSIGNMENTS),
+                        onClick = { editingDate = meeting.date },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                    ) { Text("Alterar data da reunião") }
                     if (meeting.type.isNotBlank()) {
                         Text(
                             meeting.type,
@@ -1144,6 +1150,33 @@ internal fun MeetingCardView(
                 }
             }
         }
+    }
+
+    editingDate?.let { initialDate ->
+        var dateDraft by remember(initialDate) { mutableStateOf(initialDate) }
+        AlertDialog(
+            onDismissRequest = { editingDate = null },
+            title = { Text("Alterar data da reunião") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = dateDraft,
+                        onValueChange = { dateDraft = it },
+                        label = { Text("Nova data (dd/MM/aaaa)") },
+                        singleLine = true
+                    )
+                    Text("As designações existentes serão preservadas. Na semana da visita, Leitura do Livro e A Sentinela serão removidas.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val error = vm.updateMeetingDate(meeting.id, dateDraft.trim())
+                    Toast.makeText(context, error ?: "Data da reunião atualizada.", Toast.LENGTH_LONG).show()
+                    if (error == null) editingDate = null
+                }) { Text("Salvar") }
+            },
+            dismissButton = { TextButton(onClick = { editingDate = null }) { Text("Cancelar") } }
+        )
     }
 
     if (showQuickUnavailability) {

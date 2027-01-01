@@ -60,7 +60,7 @@ data class UnavailablePeriod(
 enum class SpecialDateKind(val label: String) {
     ASSEMBLY("Assembleia"),
     CONVENTION("Congresso"),
-    CO_VISIT("Visita do Viajante")
+    CO_VISIT("Visita do Superintendente")
 }
 
 @Serializable

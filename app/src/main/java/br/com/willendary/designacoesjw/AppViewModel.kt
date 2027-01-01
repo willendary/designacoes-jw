@@ -472,6 +472,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return generated
     }
 
+    fun updateMeetingDate(meetingId: Long, newDateText: String): String? {
+        if (!can(AppPermissions.GENERATE_ASSIGNMENTS)) return denied(AppPermissions.GENERATE_ASSIGNMENTS, "alterar a data da reunião")
+        val newDate = AssignmentGenerator.parseDate(newDateText)
+        if (newDate == LocalDate.MIN) return "Data inválida. Use dd/MM/aaaa."
+        val current = meetings.value.firstOrNull { it.id == meetingId } ?: return "Reunião não encontrada."
+        val normalized = newDate.format(AssignmentGenerator.DATE_FORMATTER)
+        if (meetings.value.any { it.id != meetingId && it.date == normalized }) return "Já existe uma reunião cadastrada nesta data."
+        val updated = MeetingPlanner.updateMeetingDate(current, newDate, specialDates.value, privileges.value)
+        meetings.value = meetings.value.map { if (it.id == meetingId) updated else it }
+        repo.saveMeetings(meetings.value)
+        return null
+    }
+
     fun removeAssignment(meetingId: Long, privilegeId: Long, brotherId: Long) {
         if (!can(AppPermissions.GENERATE_ASSIGNMENTS)) {
             lastActionError.value = denied(AppPermissions.GENERATE_ASSIGNMENTS, "remover designações")

@@ -79,8 +79,15 @@ class MonthlyBalanceAndSpecialDatesTest {
     @Test
     fun `visita do viajante mantem reunioes mas omite leitor de A Sentinela`() {
         val som = Privilege(id = 1, name = "Som", quantity = 1)
-        val sentinela = Privilege(
+        val livro = Privilege(
             id = 2,
+            name = "Leitor do Livro",
+            quantity = 1,
+            allowedDays = setOf(3),
+            readerGrant = ReaderGrant.BOOK
+        )
+        val sentinela = Privilege(
+            id = 3,
             name = "Leitor de A Sentinela",
             quantity = 1,
             allowedDays = setOf(6),
@@ -98,7 +105,7 @@ class MonthlyBalanceAndSpecialDatesTest {
             yearMonth = YearMonth.of(2026, 12),
             schedule = MeetingSchedule(firstDay = 3, secondDay = 6),
             brothers = brothers,
-            privileges = listOf(som, sentinela),
+            privileges = listOf(som, livro, sentinela),
             existingMeetings = emptyList(),
             recalculate = true,
             specialDates = visit
@@ -107,14 +114,47 @@ class MonthlyBalanceAndSpecialDatesTest {
         val visitWeekend = meetings.firstOrNull { it.date == "19/12/2026" }
         assertNotNull("Fim de semana da visita deve existir", visitWeekend)
         assertTrue("Som continua designado na visita", visitWeekend!!.assignments.any { it.privilegeId == som.id })
+        assertFalse("Leitura do Livro não deve ser aplicável na visita", AssignmentGenerator.isPrivilegeApplicableToMeeting(livro, AssignmentGenerator.parseDate(visitWeekend.date), visit))
         assertFalse("Leitor de A Sentinela não deve ser designado na visita", visitWeekend.assignments.any { it.privilegeId == sentinela.id })
+        assertFalse("Leitor de A Sentinela não deve ser aplicável na visita", AssignmentGenerator.isPrivilegeApplicableToMeeting(sentinela, AssignmentGenerator.parseDate(visitWeekend.date), visit))
 
         val normalWeekend = meetings.firstOrNull { it.date == "12/12/2026" }
         assertNotNull(normalWeekend)
         assertTrue("Em semana normal, Leitor de A Sentinela é designado", normalWeekend!!.assignments.any { it.privilegeId == sentinela.id })
 
-        val review = MeetingPlanner.reviewSupport(visitWeekend, brothers, listOf(som, sentinela), visit)
+        val review = MeetingPlanner.reviewSupport(visitWeekend, brothers, listOf(som, livro, sentinela), visit)
         assertFalse("Revisão não deve acusar falta de Leitor de A Sentinela na visita: ${review.issues}", review.pending)
+    }
+
+    @Test
+    fun updateMeetingDatePreservesCompatibleAssignmentsAndRemovesReadersDuringVisit() {
+        val som = Privilege(id = 1, name = "Som", quantity = 1)
+        val livro = Privilege(id = 2, name = "Leitor do Livro", quantity = 1, allowedDays = setOf(3), readerGrant = ReaderGrant.BOOK)
+        val sentinela = Privilege(id = 3, name = "Leitor de A Sentinela", quantity = 1, allowedDays = setOf(6), readerGrant = ReaderGrant.SENTINEL)
+        val visit = listOf(SpecialDate(10, "15/12/2026", "20/12/2026", SpecialDateKind.CO_VISIT))
+        val original = Meeting(
+            id = 50,
+            date = "12/12/2026",
+            type = MeetingType.WEEKEND.label,
+            assignments = listOf(Assignment(1, 10), Assignment(2, 11), Assignment(3, 12)),
+            theme = "Tema preservado",
+            program = listOf(ProgramItem(title = "Parte preservada")),
+            programAssignments = listOf(ProgramAssignment(1, listOf(10)))
+        )
+        val movedIntoVisit = MeetingPlanner.updateMeetingDate(
+            original, java.time.LocalDate.of(2026, 12, 19), visit, listOf(som, livro, sentinela)
+        )
+        assertEquals("19/12/2026", movedIntoVisit.date)
+        assertEquals(listOf(Assignment(1, 10)), movedIntoVisit.assignments)
+        assertEquals(original.theme, movedIntoVisit.theme)
+        assertEquals(original.program, movedIntoVisit.program)
+        assertEquals(original.programAssignments, movedIntoVisit.programAssignments)
+
+        val movedOutOfVisit = MeetingPlanner.updateMeetingDate(
+            movedIntoVisit, java.time.LocalDate.of(2026, 12, 12), visit, listOf(som, livro, sentinela)
+        )
+        assertEquals("12/12/2026", movedOutOfVisit.date)
+        assertEquals(movedIntoVisit.assignments, movedOutOfVisit.assignments)
     }
 
     @Test

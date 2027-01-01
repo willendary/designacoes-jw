@@ -1,5 +1,11 @@
 # Histórico de versões — Designações JW
 
+## 0.13.4
+
+- Permite alterar a data de uma reunião depois de preencher as designações, preservando os participantes, o programa e as demais informações.
+- Na semana da visita do superintendente, omite Leitura do Livro e Leitura de A Sentinela; ao mover uma reunião para essa semana, remove somente essas duas designações.
+- Inclui validação para evitar duas reuniões na mesma data.
+
 ## 0.13.3
 
 - Corrige autorização de aprendizes não batizados (`trainee = true` e `baptized = false`): quem está marcado como aprendiz com privilégios definidos agora aparece normalmente ao preencher/trocar vagas e entra na geração automática, mesmo quando o privilégio está restrito a batizados.

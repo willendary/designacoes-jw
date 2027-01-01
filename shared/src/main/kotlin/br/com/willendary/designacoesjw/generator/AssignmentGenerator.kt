@@ -368,7 +368,8 @@ object AssignmentGenerator {
     ): Boolean {
         if (!privilege.active || date == LocalDate.MIN) return false
         if (SpecialDateRules.isNoMeetingDate(date, specialDates)) return false
-        if (SpecialDateRules.isCoVisitWeek(date, specialDates) && SpecialDateRules.isSentinelReaderPrivilege(privilege)) {
+        if (SpecialDateRules.isCoVisitWeek(date, specialDates) &&
+            (SpecialDateRules.isBookReaderPrivilege(privilege) || SpecialDateRules.isSentinelReaderPrivilege(privilege))) {
             return false
         }
         val meetingDay = date.dayOfWeek.value
