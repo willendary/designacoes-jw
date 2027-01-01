@@ -118,6 +118,37 @@ class MonthlyBalanceAndSpecialDatesTest {
     }
 
     @Test
+    fun updateMeetingDatePreservesCompatibleAssignmentsAndRemovesReadersDuringVisit() {
+        val som = Privilege(id = 1, name = "Som", quantity = 1)
+        val livro = Privilege(id = 2, name = "Leitor do Livro", quantity = 1, allowedDays = setOf(3), readerGrant = ReaderGrant.BOOK)
+        val sentinela = Privilege(id = 3, name = "Leitor de A Sentinela", quantity = 1, allowedDays = setOf(6), readerGrant = ReaderGrant.SENTINEL)
+        val visit = listOf(SpecialDate(10, "15/12/2026", "20/12/2026", SpecialDateKind.CO_VISIT))
+        val original = Meeting(
+            id = 50,
+            date = "12/12/2026",
+            type = MeetingType.WEEKEND.label,
+            assignments = listOf(Assignment(1, 10), Assignment(2, 11), Assignment(3, 12)),
+            theme = "Tema preservado",
+            program = listOf(ProgramItem(title = "Parte preservada")),
+            programAssignments = listOf(ProgramAssignment(1, listOf(10)))
+        )
+        val movedIntoVisit = MeetingPlanner.updateMeetingDate(
+            original, java.time.LocalDate.of(2026, 12, 19), visit, listOf(som, livro, sentinela)
+        )
+        assertEquals("19/12/2026", movedIntoVisit.date)
+        assertEquals(listOf(Assignment(1, 10)), movedIntoVisit.assignments)
+        assertEquals(original.theme, movedIntoVisit.theme)
+        assertEquals(original.program, movedIntoVisit.program)
+        assertEquals(original.programAssignments, movedIntoVisit.programAssignments)
+
+        val movedOutOfVisit = MeetingPlanner.updateMeetingDate(
+            movedIntoVisit, java.time.LocalDate.of(2026, 12, 12), visit, listOf(som, livro, sentinela)
+        )
+        assertEquals("12/12/2026", movedOutOfVisit.date)
+        assertEquals(movedIntoVisit.assignments, movedOutOfVisit.assignments)
+    }
+
+    @Test
     fun `sugestoes de troca priorizam quem tem menos partes no mes e remocao deixa vaga em branco`() {
         val priv = Privilege(id = 1, name = "Som", quantity = 1)
         val b1 = Brother(id = 1, name = "Carlos", privileges = setOf(1))
