@@ -11,7 +11,7 @@ import java.time.temporal.TemporalAdjusters
 /**
  * Regras de datas especiais da congregação:
  * - Assembleia e Congresso: não há reunião de meio de semana nem de fim de semana na semana do evento.
- * - Visita do Superintendente de Circuito (viajante): há reuniões, mas não há leitura de A Sentinela.
+ * - Visita do Superintendente de Circuito: há reuniões, mas não há Leitura do Livro nem leitura de A Sentinela.
  */
 object SpecialDateRules {
 
@@ -51,7 +51,14 @@ object SpecialDateRules {
     fun isCoVisitWeek(date: LocalDate, specialDates: List<SpecialDate>): Boolean =
         specialDates.any { it.kind == SpecialDateKind.CO_VISIT && isDateInSpecialWeek(date, it) }
 
-    /** Identifica se o privilégio corresponde à Leitura de A Sentinela (omitida na visita do viajante). */
+    /** Identifica o privilégio de Leitura do Livro (omitido durante a visita). */
+    fun isBookReaderPrivilege(privilege: Privilege): Boolean {
+        if (privilege.readerGrant == ReaderGrant.BOOK) return true
+        val name = AssignmentGenerator.normalizeName(privilege.name)
+        return "leitor do livro" in name || "leitura do livro" in name || "leitor livro" in name
+    }
+
+    /** Identifica se o privilégio corresponde à Leitura de A Sentinela (omitida na visita). */
     fun isSentinelReaderPrivilege(privilege: Privilege): Boolean {
         if (privilege.readerGrant == ReaderGrant.SENTINEL) return true
         val name = AssignmentGenerator.normalizeName(privilege.name)
