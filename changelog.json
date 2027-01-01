@@ -340,5 +340,15 @@
       "A data da reunião pode ser alterada mesmo depois de as designações estarem preenchidas, sem perder os demais participantes e o programa.",
       "Na semana da visita do superintendente, Leitura do Livro e Leitura de A Sentinela não são exigidas nem designadas."
     ]
+  },
+  "0.13.5": {
+    "android": [
+      "Somente irmãos habilitados como leitores de A Sentinela podem receber essa designação; IDs antigos não concedem mais essa autorização.",
+      "A geração revalida designações já existentes e remove atribuições de leitores que perderam a habilitação."
+    ],
+    "desktop": [
+      "Somente irmãos habilitados como leitores de A Sentinela podem receber essa designação; IDs antigos não concedem mais essa autorização.",
+      "A geração revalida designações já existentes e remove atribuições de leitores que perderam a habilitação."
+    ]
   }
 }

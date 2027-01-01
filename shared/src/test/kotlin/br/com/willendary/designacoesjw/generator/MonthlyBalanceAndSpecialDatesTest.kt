@@ -450,4 +450,61 @@ class MonthlyBalanceAndSpecialDatesTest {
         )
         assertEquals(setOf(qualified.id, apprenticeUnbaptized.id), generated.assignments.map { it.brotherId }.toSet())
     }
+    @Test
+    fun leitorDeSentinelaExigeHabilitacaoExplicitaMesmoComIdLegado() {
+        val sentinel = Privilege(id = 90, name = "Sentinela", quantity = 1)
+        val oldName = Privilege(id = 91, name = "Leitura da Sentinela", quantity = 1)
+        val habilitado = Brother(id = 1, name = "Leitor habilitado", isSentinelReader = true)
+        val naoHabilitadoComIdAntigo = Brother(
+            id = 2,
+            name = "Sem habilitação",
+            privileges = setOf(sentinel.id, oldName.id),
+            isSentinelReader = false
+        )
+
+        assertTrue(AssignmentGenerator.isAuthorized(habilitado, sentinel))
+        assertFalse(
+            "ID legado não pode substituir a habilitação de leitor de A Sentinela",
+            AssignmentGenerator.isAuthorized(naoHabilitadoComIdAntigo, sentinel)
+        )
+        assertFalse(
+            "Nomes legados de leitura da Sentinela também exigem a flag específica",
+            AssignmentGenerator.isAuthorized(naoHabilitadoComIdAntigo, oldName)
+        )
+
+        val meeting = Meeting(id = 900, date = "02/01/2027", type = MeetingType.WEEKEND.label)
+        val candidates = AssignmentGenerator.candidatesFor(
+            meeting = meeting,
+            privilegeId = sentinel.id,
+            currentBrotherId = 0L,
+            brothers = listOf(naoHabilitadoComIdAntigo),
+            privileges = listOf(sentinel)
+        )
+        assertTrue("Irmão sem habilitação não pode aparecer como candidato", candidates.isEmpty())
+    }
+
+    @Test
+    fun geracaoDescartaDesignacaoAntigaQuandoLeitorPerdeHabilitacao() {
+        val sentinel = Privilege(id = 92, name = "Leitor de A Sentinela", quantity = 1)
+        val antigoLeitor = Brother(
+            id = 3,
+            name = "Leitor desabilitado",
+            privileges = setOf(sentinel.id),
+            isSentinelReader = false
+        )
+
+        val generated = AssignmentGenerator.generateMeeting(
+            date = java.time.LocalDate.of(2027, 1, 2),
+            blocked = emptySet(),
+            brothers = listOf(antigoLeitor),
+            privileges = listOf(sentinel),
+            history = emptyList(),
+            initialAssignments = listOf(Assignment(sentinel.id, antigoLeitor.id))
+        )
+
+        assertTrue(
+            "A geração não pode preservar designação de leitor que perdeu a habilitação",
+            generated.assignments.none { it.privilegeId == sentinel.id && it.brotherId == antigoLeitor.id }
+        )
+    }
 }

@@ -149,9 +149,18 @@ object AssignmentGenerator {
 
         val brothersInPreviousMeeting = previousMeeting?.assignments?.map { it.brotherId }?.toSet() ?: emptySet()
 
-        val result = initialAssignments.filter { a ->
-            val p = privileges.firstOrNull { it.id == a.privilegeId }
-            p != null && isPrivilegeApplicableToMeeting(p, date, specialDates)
+        // Designações antigas só podem ser preservadas se o irmão ainda existir,
+        // estiver ativo e continuar autorizado. Sem esta revalidação, uma habilitação
+        // removida no cadastro deixava o leitor antigo na escala indefinidamente.
+        val result = initialAssignments.filter { assignment ->
+            val privilege = privileges.firstOrNull { it.id == assignment.privilegeId }
+            val brother = brothers.firstOrNull { it.id == assignment.brotherId }
+            privilege != null &&
+                brother != null &&
+                brother in activeBrothers &&
+                brother.role.ordinal >= privilege.minRole.ordinal &&
+                isAuthorized(brother, privilege) &&
+                isPrivilegeApplicableToMeeting(privilege, date, specialDates)
         }.toMutableList()
         result.forEach { a ->
             monthlyAssignmentsCount[a.brotherId] = (monthlyAssignmentsCount[a.brotherId] ?: 0) + 1
@@ -420,12 +429,15 @@ object AssignmentGenerator {
         val grant = if (privilege.readerGrant != ReaderGrant.NONE) {
             privilege.readerGrant
         } else {
-            // Privilégios criados antes do campo readerGrant precisam seguir
-            // a mesma regra, mesmo que tenham permanecido no conjunto de IDs.
+            // Dados legados podem não ter readerGrant preenchido. O nome da
+            // designação "Sentinela" é uma restrição de leitor: nunca cair no
+            // fallback genérico de IDs, pois eles podem estar obsoletos.
             val name = normalizeName(privilege.name)
             when {
-                ("leitor" in name || "leitura" in name) && "sentinela" in name -> ReaderGrant.SENTINEL
-                name.startsWith("leitor") && "livro" in name -> ReaderGrant.BOOK
+                "sentinela" in name &&
+                    ("leitor" in name || "leitura" in name || name == "sentinela" || name == "a sentinela") ->
+                    ReaderGrant.SENTINEL
+                ("leitor" in name || "leitura" in name) && "livro" in name -> ReaderGrant.BOOK
                 else -> ReaderGrant.NONE
             }
         }
