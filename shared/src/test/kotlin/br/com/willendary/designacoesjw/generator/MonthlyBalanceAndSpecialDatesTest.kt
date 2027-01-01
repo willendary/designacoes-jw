@@ -122,7 +122,7 @@ class MonthlyBalanceAndSpecialDatesTest {
         assertNotNull(normalWeekend)
         assertTrue("Em semana normal, Leitor de A Sentinela é designado", normalWeekend!!.assignments.any { it.privilegeId == sentinela.id })
 
-        val review = MeetingPlanner.reviewSupport(visitWeekend, brothers, listOf(som, sentinela), visit)
+        val review = MeetingPlanner.reviewSupport(visitWeekend, brothers, listOf(som, livro, sentinela), visit)
         assertFalse("Revisão não deve acusar falta de Leitor de A Sentinela na visita: ${review.issues}", review.pending)
     }
 
