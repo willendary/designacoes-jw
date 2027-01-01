@@ -9,6 +9,27 @@ data class MeetingReview(val filled: Int, val total: Int, val issues: List<Strin
 
 /** Regras compartilhadas pela agenda, pelo seletor e pelos dois aplicativos. */
 object MeetingPlanner {
+    /**
+     * Muda a data sem regenerar a reunião nem redistribuir designações.
+     * Na semana da visita, remove somente os leitores que não fazem parte
+     * dessa reunião; as demais designações e o programa permanecem intactos.
+     */
+    fun updateMeetingDate(
+        meeting: Meeting,
+        newDate: LocalDate,
+        specialDates: List<SpecialDate>,
+        privileges: List<Privilege>
+    ): Meeting {
+        val dateText = newDate.format(AssignmentGenerator.DATE_FORMATTER)
+        val assignments = if (SpecialDateRules.isCoVisitWeek(newDate, specialDates)) {
+            val omittedIds = privileges.filter {
+                SpecialDateRules.isBookReaderPrivilege(it) || SpecialDateRules.isSentinelReaderPrivilege(it)
+            }.map { it.id }.toSet()
+            meeting.assignments.filterNot { it.privilegeId in omittedIds }
+        } else meeting.assignments
+        return meeting.copy(date = dateText, assignments = assignments)
+    }
+
     fun programAssignmentError(meeting: Meeting, position: Int, brotherId: Long, brothers: List<Brother>): String? {
         if (position !in 1..meeting.program.size) return "Esta parte não existe mais. Reabra o programa."
         // Remover uma designação deve funcionar mesmo após exclusão/inativação da pessoa.
