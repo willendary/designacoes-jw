@@ -17,8 +17,8 @@ android {
         applicationId = "br.com.willendary.designacoesjw"
         minSdk = 26
         targetSdk = 36
-        versionCode = 65
-        versionName = "0.13.4"
+        versionCode = 66
+        versionName = "0.13.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
